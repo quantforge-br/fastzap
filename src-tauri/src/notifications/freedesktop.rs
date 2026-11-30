@@ -42,9 +42,11 @@ pub struct Freedesktop {
 const TIMEOUT_MS: i32 = 3000;
 
 impl Freedesktop {
-    /// Connect and forward `default` actions (with their activation token).
+    /// Connect and forward `default` actions (with their activation token)
+    /// and closed notifications.
     pub async fn connect(
         on_activate: impl Fn(Activation) + Send + Sync + 'static,
+        on_closed: impl Fn(String) + Send + Sync + 'static,
     ) -> zbus::Result<Self> {
         let conn = zbus::Connection::session().await?;
         let proxy = NotificationsProxy::new(&conn).await?;
@@ -76,6 +78,14 @@ impl Freedesktop {
                                     token,
                                 });
                             }
+                        }
+                    }
+                    // Expired, dismissed or withdrawn: nothing will refer to
+                    // it again.
+                    Some("NotificationClosed") => {
+                        if let Ok((id, _reason)) = message.body().deserialize::<(u32, u32)>() {
+                            pending.remove(&id);
+                            on_closed(id.to_string());
                         }
                     }
                     _ => {}

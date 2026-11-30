@@ -212,6 +212,9 @@
 
 ### Fixed
 
+- Notifications that expire or are dismissed on Linux are no longer kept in
+  memory until FastZap exits: the daemon's `NotificationClosed` signal drops
+  them, and at most the newest 200 are tracked.
 - Concurrent settings or account changes no longer leave the interface
   showing an older state or apply an older change's effects last: snapshots
   are read and sent in order, effects aim at the newest settings, account

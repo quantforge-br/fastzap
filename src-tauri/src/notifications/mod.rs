@@ -74,7 +74,9 @@ async fn connect(app: &AppHandle) -> Option<Backend> {
                 Err(e) => log::warn!("notification portal unavailable: {e}"),
             }
         } else {
-            match freedesktop::Freedesktop::connect(on_activate).await {
+            let handle = app.clone();
+            let on_closed = move |native: String| closed(&handle, native);
+            match freedesktop::Freedesktop::connect(on_activate, on_closed).await {
                 Ok(f) => return Some(Backend::Freedesktop(f)),
                 Err(e) => log::warn!("org.freedesktop.Notifications unavailable: {e}"),
             }
@@ -181,12 +183,19 @@ pub async fn notify(app: &AppHandle, account_id: i64, web: WebNotification) {
     } else {
         service.take_records(|r| r.account_id == account_id && r.tag == web.tag)
     };
-    service.records.lock().unwrap().push(Record {
-        account_id,
-        web_id: web.id,
-        tag: web.tag,
-        native,
-    });
+    {
+        let mut records = service.records.lock().unwrap();
+        // The portal reports no closed notifications: keep the newest only.
+        if records.len() >= MAX_RECORDS {
+            records.remove(0);
+        }
+        records.push(Record {
+            account_id,
+            web_id: web.id,
+            tag: web.tag,
+            native,
+        });
+    }
     for record in replaced {
         close_native(&backend, &record.native).await;
     }
@@ -287,6 +296,24 @@ pub async fn close_web(app: &AppHandle, account_id: i64, web_id: u64) {
     for record in records {
         close_native(&backend, &record.native).await;
     }
+}
+
+/// Notifications tracked for closing and activation; older ones are dropped.
+const MAX_RECORDS: usize = 200;
+/// How long a closed notification stays tracked, for daemons that report the
+/// closing before the click that caused it.
+#[cfg(target_os = "linux")]
+const CLOSED_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The daemon closed a notification (expired, dismissed or withdrawn).
+#[cfg(target_os = "linux")]
+fn closed(app: &AppHandle, native: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(CLOSED_GRACE).await;
+        app.state::<NotificationService>()
+            .take_records(|r| r.native == native);
+    });
 }
 
 /// Focus the window and account, then let the page open the chat.
