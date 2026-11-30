@@ -14,7 +14,7 @@ use ts_rs::TS;
 use super::client::ArchivedChat;
 use super::model::{
     Change, Event, History, Message, MessageButton, MessageKind, Receipt, Status, audio_info,
-    is_lid, is_phone, quote_of_raw, shown,
+    bare_jid, is_lid, is_phone, quote_of_raw, shown,
 };
 
 pub type StoreResult<T> = Result<T, rusqlite::Error>;
@@ -277,7 +277,12 @@ impl ChatStore {
         if (1..7).contains(&version) {
             merge_echoed_lids(&conn)?;
         }
-        conn.pragma_update(None, "user_version", 7)?;
+        // Version 7 stores kept senders and push names with their device
+        // (`5511:12@s.whatsapp.net`), apart from the contact's other devices.
+        if (1..8).contains(&version) {
+            strip_devices(&conn)?;
+        }
+        conn.pragma_update(None, "user_version", 8)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -394,7 +399,7 @@ impl ChatStore {
                 }
                 Event::History(history) => apply_history(&tx, history, &mut applied)?,
                 Event::PushName { jid, name } if !jid.is_empty() && !name.is_empty() => {
-                    upsert_push_name(&tx, jid, name)?;
+                    upsert_push_name(&tx, &canonical(&tx, jid)?, name)?;
                 }
                 _ => {}
             }
@@ -491,7 +496,8 @@ impl ChatStore {
     }
 
     pub fn set_push_name(&self, jid: &str, name: &str) -> StoreResult<()> {
-        upsert_push_name(&self.conn.lock().unwrap(), jid, name)
+        let conn = self.conn.lock().unwrap();
+        upsert_push_name(&conn, &canonical(&conn, jid)?, name)
     }
 
     /// Replace the archived set. A LID chat with a known phone JID is
@@ -723,15 +729,16 @@ fn apply_history(conn: &Connection, history: &History, applied: &mut Applied) ->
     Ok(())
 }
 
-/// The phone JID of a known LID, else `jid` itself.
+/// The phone JID of a known LID, else `jid` itself, without its device.
 fn canonical(conn: &Connection, jid: &str) -> StoreResult<String> {
-    if !is_lid(jid) {
-        return Ok(jid.to_owned());
+    let jid = bare_jid(jid);
+    if !is_lid(&jid) {
+        return Ok(jid);
     }
     Ok(conn
-        .query_row("SELECT pn FROM lid_map WHERE lid = ?", [jid], |r| r.get(0))
+        .query_row("SELECT pn FROM lid_map WHERE lid = ?", [&jid], |r| r.get(0))
         .optional()?
-        .unwrap_or_else(|| jid.to_owned()))
+        .unwrap_or(jid))
 }
 
 /// Record that `lid` and `pn` name the same contact and move whatever was
@@ -1187,6 +1194,51 @@ fn add_audio_info(conn: &Connection) -> StoreResult<()> {
         refresh_preview(&tx, &chat)?;
     }
     tx.pragma_update(None, "user_version", 6)?;
+    tx.commit()
+}
+
+/// Store senders, reaction authors and push names under the bare JID, in one
+/// transaction with the version bump.
+fn strip_devices(conn: &Connection) -> StoreResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    let device = |column: &str, table: &str| -> StoreResult<Vec<String>> {
+        tx.prepare(&format!(
+            "SELECT DISTINCT {column} FROM {table}
+             WHERE {column} LIKE '%:%@%' OR {column} LIKE '%.%@%'"
+        ))?
+        .query_map([], |r| r.get(0))?
+        .collect()
+    };
+    let mut jids = BTreeSet::new();
+    jids.extend(device("sender", "messages")?);
+    jids.extend(device("sender", "reactions")?);
+    jids.extend(device("jid", "contacts")?);
+    for jid in jids {
+        let bare = canonical(&tx, &jid)?;
+        if bare == jid {
+            continue;
+        }
+        tx.execute(
+            "UPDATE messages SET sender = ?2 WHERE sender = ?1",
+            params![jid, bare],
+        )?;
+        tx.execute(
+            "UPDATE OR IGNORE reactions SET sender = ?2 WHERE sender = ?1",
+            params![jid, bare],
+        )?;
+        tx.execute("DELETE FROM reactions WHERE sender = ?", [&jid])?;
+        tx.execute(
+            "INSERT INTO contacts (jid, name, push_name)
+             SELECT ?2, name, push_name FROM contacts WHERE jid = ?1
+             ON CONFLICT (jid) DO UPDATE SET
+                name = CASE WHEN contacts.name = '' THEN excluded.name ELSE contacts.name END,
+                push_name = CASE WHEN contacts.push_name = '' THEN excluded.push_name
+                    ELSE contacts.push_name END",
+            params![jid, bare],
+        )?;
+        tx.execute("DELETE FROM contacts WHERE jid = ?", [&jid])?;
+    }
+    tx.pragma_update(None, "user_version", 8)?;
     tx.commit()
 }
 
@@ -1791,6 +1843,78 @@ CREATE TABLE IF NOT EXISTS meta (
     }
 
     #[test]
+    fn device_jids_find_names_lids_and_our_own_quotes() {
+        let store = ChatStore::in_memory().unwrap();
+        store.bind(BIND_OWNER, "5521", &[]).unwrap();
+        store
+            .apply(
+                &[Change::Alias {
+                    lid: "11@lid".into(),
+                    pn: CHAT.into(),
+                }],
+                true,
+                None,
+            )
+            .unwrap();
+        store.set_push_name("11:3@lid", "Ana Paula").unwrap();
+        assert_eq!(store.display_name(CHAT).unwrap(), "Ana Paula");
+        assert_eq!(store.canonical("11:7@lid").unwrap(), CHAT);
+        // A reply to a message we sent from another device.
+        let mut reply = message("R", 20, false, "ok");
+        reply.quote = Some(QuoteRef {
+            id: "gone".into(),
+            participant: "5521:12@s.whatsapp.net".into(),
+            kind: MessageKind::Text,
+            text: "oi".into(),
+        });
+        store.apply(&[Change::New(reply)], false, None).unwrap();
+        let shown = store.messages(CHAT, None, 10).unwrap();
+        assert!(shown[0].quote.as_ref().unwrap().from_me);
+    }
+
+    #[test]
+    fn version_7_stores_drop_the_device_of_senders_and_push_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chats.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(SCHEMA).unwrap();
+            for (id, sender) in [("A", "5531:2@s.whatsapp.net"), ("B", "5531@s.whatsapp.net")] {
+                conn.execute(
+                    "INSERT INTO messages (chat, id, sender, kind) VALUES ('1@g.us', ?1, ?2, 'text')",
+                    params![id, sender],
+                )
+                .unwrap();
+            }
+            conn.execute(
+                "INSERT INTO reactions VALUES ('1@g.us', 'A', '5531:2@s.whatsapp.net', '👍')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO contacts (jid, push_name) VALUES ('5531:2@s.whatsapp.net', 'Bia')",
+                [],
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 7).unwrap();
+        }
+        let store = ChatStore::open(&path).unwrap();
+        let senders: Vec<_> = store
+            .messages("1@g.us", None, 10)
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.sender, m.sender_name, m.reactions.len()))
+            .collect();
+        assert_eq!(
+            senders,
+            [
+                ("5531@s.whatsapp.net".to_owned(), "Bia".to_owned(), 1),
+                ("5531@s.whatsapp.net".to_owned(), "Bia".to_owned(), 0)
+            ]
+        );
+    }
+
+    #[test]
     fn notes_to_yourself_show_as_read_once_sent() {
         let store = ChatStore::in_memory().unwrap();
         store.bind(BIND_OWNER, "5511", &[]).unwrap();
@@ -2127,7 +2251,7 @@ CREATE TABLE IF NOT EXISTS meta (
             .unwrap()
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
     }
 
     #[test]

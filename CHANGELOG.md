@@ -212,6 +212,12 @@
 
 ### Fixed
 
+- Evolution Go contacts writing from several devices (`5511:12@…`,
+  `11:12@lid`) keep their contact and push names, map their LID to the phone
+  chat, and replies quoting a message we sent from another device show as
+  ours. JIDs are stored without the device suffix, push names are stored
+  under the phone JID, and stores migrate to schema 8, which strips the suffix
+  from stored senders, reactions and contacts.
 - Evolution Go: a contact no longer shows up twice (once by the phone
   number, once by its LID) after sending it a message. The server sends to
   the LID that WhatsApp resolves for the number and echoes the send under

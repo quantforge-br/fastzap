@@ -727,7 +727,10 @@ struct Envelope<'a> {
 
 fn parse_body(env: Envelope<'_>, message: &Value) -> Option<Change> {
     let message = unwrap(message);
-    let chat = env.chat.to_owned();
+    // The store keys chats, senders and LIDs by the bare JID: a contact
+    // writing from several devices is one person.
+    let chat = bare_jid(env.chat);
+    let sender = bare_jid(env.sender);
     if let Some(protocol) = message.get("protocolMessage") {
         let target = protocol
             .get("key")
@@ -754,11 +757,7 @@ fn parse_body(env: Envelope<'_>, message: &Value) -> Option<Change> {
         return (!target.is_empty()).then(|| Change::Reaction {
             chat,
             target,
-            sender: if env.from_me {
-                String::new()
-            } else {
-                env.sender.to_owned()
-            },
+            sender: if env.from_me { String::new() } else { sender },
             emoji: str_at(reaction, "text").to_owned(),
         });
     }
@@ -777,7 +776,7 @@ fn parse_body(env: Envelope<'_>, message: &Value) -> Option<Change> {
     Some(Change::New(Message {
         id: env.id.to_owned(),
         chat,
-        sender: env.sender.to_owned(),
+        sender,
         from_me: env.from_me,
         ts: env.ts,
         kind: content.kind,
@@ -794,7 +793,7 @@ fn parse_body(env: Envelope<'_>, message: &Value) -> Option<Change> {
 
 /// `jid` without its device and agent (`5511.0:83@s.whatsapp.net` →
 /// `5511@s.whatsapp.net`).
-fn bare_jid(jid: &str) -> String {
+pub fn bare_jid(jid: &str) -> String {
     match jid.split_once('@') {
         Some((user, server)) => {
             let user = user.split([':', '.']).next().unwrap_or(user);
@@ -941,7 +940,7 @@ fn parse_history(data: &Value) -> History {
             list.iter()
                 .filter_map(|p| {
                     let (jid, name) = (str_at(p, "ID"), str_at(p, "pushname"));
-                    (!jid.is_empty() && !name.is_empty()).then(|| (jid.to_owned(), name.to_owned()))
+                    (!jid.is_empty() && !name.is_empty()).then(|| (bare_jid(jid), name.to_owned()))
                 })
                 .collect()
         })
@@ -1009,15 +1008,15 @@ pub fn parse(payload: &Value) -> Event {
                 _ => return Event::Other,
             };
             Event::Receipt(Receipt {
-                chat: str_at(data, "Chat").to_owned(),
+                chat: bare_jid(str_at(data, "Chat")),
                 ids,
                 read_self,
                 status,
             })
         }
         "ChatPresence" => Event::Typing {
-            chat: str_at(data, "Chat").to_owned(),
-            sender: str_at(data, "Sender").to_owned(),
+            chat: bare_jid(str_at(data, "Chat")),
+            sender: bare_jid(str_at(data, "Sender")),
             state: match (str_at(data, "State"), str_at(data, "Media")) {
                 ("composing", "audio") => "recording".into(),
                 (s, _) => s.to_owned(),
@@ -1043,11 +1042,11 @@ pub fn parse(payload: &Value) -> Event {
         "LoggedOut" => Event::Link(Link::LoggedOut),
         "TemporaryBan" => Event::Link(Link::Banned),
         "PushName" => Event::PushName {
-            jid: str_at(data, "JID").to_owned(),
+            jid: bare_jid(str_at(data, "JID")),
             name: str_at(data, "NewPushName").to_owned(),
         },
         "Picture" => Event::Picture {
-            jid: str_at(data, "JID").to_owned(),
+            jid: bare_jid(str_at(data, "JID")),
         },
         _ => Event::Other,
     }
@@ -1508,6 +1507,28 @@ mod tests {
         let echo = json!({"ID": "M4", "Chat": "77@lid",
             "Sender": "5521:83@s.whatsapp.net", "IsFromMe": true});
         assert!(aliases_of("SendMessage", echo).is_empty());
+    }
+
+    #[test]
+    fn device_jids_are_kept_bare() {
+        let Event::Changes(changes) = parse(&json!({"event": "Message", "data": {
+            "Info": {"ID": "M1", "Chat": "1@g.us", "Sender": "11:12@lid", "IsFromMe": false},
+            "Message": {"conversation": "oi"}}}))
+        else {
+            panic!()
+        };
+        let Some(Change::New(m)) = changes.last() else {
+            panic!()
+        };
+        assert_eq!((m.chat.as_str(), m.sender.as_str()), ("1@g.us", "11@lid"));
+        assert_eq!(
+            parse(&json!({"event": "PushName", "data": {
+                "JID": "5521.0:3@s.whatsapp.net", "NewPushName": "Ana"}})),
+            Event::PushName {
+                jid: "5521@s.whatsapp.net".into(),
+                name: "Ana".into()
+            }
+        );
     }
 
     #[test]

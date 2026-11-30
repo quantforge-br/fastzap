@@ -434,7 +434,12 @@ automatically.
   their quotes, deletes album openings, and rebuilds the affected chats'
   previews. The schema 7 migration merges each LID chat whose own messages
   have copies in exactly one phone chat into that chat; `messages_by_id`
-  indexes those lookups and receipts that name an unknown chat.
+  indexes those lookups and receipts that name an unknown chat. JIDs are kept
+  without their device/agent suffix (`5511:12@s.whatsapp.net` →
+  `5511@s.whatsapp.net`): the parser strips it from chats, senders, receipts,
+  typing, push names and pictures, and `canonical` strips it before resolving
+  a LID; the schema 8 migration strips it from stored senders, reaction
+  authors and contacts.
 - `evolution` (session): `sync` starts/stops sessions according to the enabled
   accounts, serialized by a lifecycle lock; stopping the session cancels
   in-flight work. Each session checks the instance via the admin listing and only

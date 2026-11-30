@@ -18,7 +18,7 @@ use crate::app::{effects, state::AppState};
 use crate::evolution::client::{
     self, AdminKey, Client, InstanceSummary, InstanceToken, MediaKind, MediaUpload, QrCode, Quote,
 };
-use crate::evolution::model::{Change, Message, MessageKind, QuoteRef, Status};
+use crate::evolution::model::{Change, Message, MessageKind, QuoteRef, Status, bare_jid};
 use crate::evolution::store::{self, ChatMessage, ChatSummary};
 use crate::evolution::{self as evo, Connection, Evolution, Session};
 use crate::i18n::tr;
@@ -317,7 +317,7 @@ fn quote_for(session: &Session, chat: &str, id: Option<&str>) -> CommandResult<O
         return Ok(None);
     };
     let participant = if quoted.from_me {
-        session.own_jid()
+        bare_jid(&session.own_jid())
     } else if quoted.sender.is_empty() {
         chat.to_owned()
     } else {
