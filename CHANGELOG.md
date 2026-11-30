@@ -212,6 +212,10 @@
 
 ### Fixed
 
+- An Evolution Go store opened while the previous session still writes waits
+  up to 5 s for its lock instead of failing, and a version 1 store whose
+  upgrade stopped halfway opens again instead of failing on the existing
+  `archived` column.
 - Notifications that expire or are dismissed on Linux are no longer kept in
   memory until FastZap exits: the daemon's `NotificationClosed` signal drops
   them, and at most the newest 200 are tracked.

@@ -242,11 +242,15 @@ impl ChatStore {
     }
 
     fn with_connection(conn: Connection) -> StoreResult<Self> {
+        // A restarted session may open the store while the stopping one
+        // still writes: wait for its lock instead of failing at once.
+        conn.busy_timeout(BUSY_TIMEOUT)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.execute_batch(SCHEMA)?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        // Version 1 stores predate `chats.archived`.
-        if version == 1 {
+        // Version 1 stores predate `chats.archived`. Checked, so a migration
+        // interrupted after this step can run again.
+        if version == 1 && !has_column(&conn, "chats", "archived")? {
             conn.execute_batch("ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")?;
         }
         // Version 2 stores kept LID chats apart from their phone chats; the
@@ -1040,6 +1044,17 @@ fn resolve_quote(
 
 /// Add `messages.quote_kind` and fill the kind and text of stored quotes from
 /// each reply's proto, in one transaction with the version bump.
+/// How long a write waits for another connection's lock.
+const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> StoreResult<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        params![table, column],
+        |r| r.get(0),
+    )
+}
+
 fn add_quote_kinds(conn: &Connection) -> StoreResult<()> {
     let tx = conn.unchecked_transaction()?;
     let has_column: bool = tx.query_row(
@@ -2318,6 +2333,26 @@ CREATE TABLE IF NOT EXISTS meta (
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
         assert_eq!(version, 8);
+    }
+
+    #[test]
+    fn an_interrupted_version_1_migration_runs_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chats.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(RELEASED_V1_SCHEMA).unwrap();
+            conn.execute("INSERT INTO chats (jid, ts) VALUES (?1, 5)", [CHAT])
+                .unwrap();
+            // The column was added before a later step failed.
+            conn.execute_batch(
+                "ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+                 PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        }
+        let store = ChatStore::open(&path).unwrap();
+        assert!(store.chats().unwrap().iter().any(|c| c.jid == CHAT));
     }
 
     #[test]
