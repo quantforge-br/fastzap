@@ -116,11 +116,7 @@ impl WebviewManager {
             l.grid = false;
         }
         self.apply_layout(app);
-        if let Some(id) = account_id
-            && let Some(webview) = app.get_webview(&label(id))
-        {
-            let _ = webview.set_focus();
-        }
+        self.focus_visible(app);
     }
 
     pub fn toggle_grid<R: Runtime>(&self, app: &AppHandle<R>) {
@@ -142,16 +138,17 @@ impl WebviewManager {
         self.focus_visible(app);
     }
 
-    /// Keyboard focus would otherwise stay in a hidden account webview.
+    /// Keyboard focus would otherwise stay in a hidden account webview. The
+    /// UI has it under an overlay, in grid view and for an account without a
+    /// webview (Evolution Go, whose chat the UI renders).
     fn focus_visible<R: Runtime>(&self, app: &AppHandle<R>) {
         let target = {
             let l = self.layout.lock().unwrap();
             if l.overlay || l.grid { None } else { l.active }
         };
-        let webview = match target {
-            Some(id) => app.get_webview(&label(id)),
-            None => app.get_webview(UI_WEBVIEW),
-        };
+        let webview = target
+            .and_then(|id| app.get_webview(&label(id)))
+            .or_else(|| app.get_webview(UI_WEBVIEW));
         if let Some(webview) = webview {
             let _ = webview.set_focus();
         }

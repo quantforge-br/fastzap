@@ -215,6 +215,9 @@
 
 ### Fixed
 
+- Switching accounts focuses what is shown: the local UI while a dialog or
+  the grid covers the accounts, or when the account is an Evolution Go one,
+  instead of a hidden WhatsApp page.
 - The integrated account selector opens below its button when the interface
   scale is not 100 %, and ignores a malformed button position.
 - The keyboard shortcuts dialog lists Keyboard shortcuts (`Ctrl+/`), New
