@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- Settings selects show the stored value after it changes elsewhere (theme
+  shortcuts, a reset), even once the user has picked from them.
 - The notification privacy presets and the download dialog's More menu
   close on a click outside or on Escape, which no longer closes Settings or
   cancels the download underneath.

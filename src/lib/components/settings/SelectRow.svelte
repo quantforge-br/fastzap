@@ -24,6 +24,7 @@
   {#snippet control()}
     <select
       aria-label={title}
+      {value}
       {disabled}
       onchange={(e) => {
         const index = e.currentTarget.selectedIndex;
@@ -31,7 +32,7 @@
       }}
     >
       {#each options as option (option.value)}
-        <option value={option.value} selected={option.value === value}>{option.label}</option>
+        <option value={option.value}>{option.label}</option>
       {/each}
     </select>
   {/snippet}
