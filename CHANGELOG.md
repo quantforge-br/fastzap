@@ -212,6 +212,9 @@
 
 ### Fixed
 
+- A WhatsApp Web account in the background can no longer trigger shortcuts
+  or read the clipboard through paste as plain text on Windows and macOS:
+  `wa_shortcut` only accepts the account shown in the focused window.
 - WhatsApp Web popups now use the account's proxy, WebRTC shield, strict
   proxy script, engine options, mute and download handling instead of
   bypassing them, and a page can no longer open a `data:` document in a new

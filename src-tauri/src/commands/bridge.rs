@@ -57,16 +57,28 @@ fn remote_action_allowed(action: &str) -> bool {
             .is_some_and(|n| matches!(n.parse::<u8>(), Ok(1..=9)))
 }
 
+/// Why a page's shortcut request is refused, if it is. Only the account shown
+/// in the focused window may send one, so a hidden account cannot act or read
+/// the clipboard while the user works elsewhere.
+fn shortcut_refusal(action: &str, shown: bool, focused: bool) -> Option<&'static str> {
+    if action == "paste_plain_text" {
+        // Linux handles the paste natively, out of the page's reach.
+        let allowed = !cfg!(target_os = "linux") && shown && focused;
+        return (!allowed).then_some("paste is not allowed from the page");
+    }
+    if !remote_action_allowed(action) || !shown || !focused {
+        return Some("action is not allowed from the page");
+    }
+    None
+}
+
 #[tauri::command]
 pub fn wa_shortcut(app: AppHandle, webview: Webview, action: String) -> CommandResult<()> {
     let id = caller(&webview)?;
-    if action == "paste_plain_text" {
-        let focused = !cfg!(target_os = "linux") && webview.window().is_focused().unwrap_or(false);
-        if !focused {
-            return Err(tr("paste is not allowed from the page").into());
-        }
-    } else if !remote_action_allowed(&action) {
-        return Err(tr("action is not allowed from the page").into());
+    let shown = app.state::<AppState>().webviews.placed_rect(id).is_some();
+    let focused = webview.window().is_focused().unwrap_or(false);
+    if let Some(reason) = shortcut_refusal(&action, shown, focused) {
+        return Err(tr(reason).into());
     }
     actions::dispatch_for(&app, &action, Some(id));
     Ok(())
@@ -101,7 +113,21 @@ pub fn wa_theme_event(
 
 #[cfg(test)]
 mod tests {
-    use super::remote_action_allowed;
+    use super::{remote_action_allowed, shortcut_refusal};
+
+    #[test]
+    fn only_the_shown_focused_account_sends_shortcuts() {
+        assert_eq!(shortcut_refusal("reload", true, true), None);
+        assert!(shortcut_refusal("reload", false, true).is_some());
+        assert!(shortcut_refusal("reload", true, false).is_some());
+        assert!(shortcut_refusal("toggle_mute", true, true).is_some());
+        assert!(shortcut_refusal("paste_plain_text", false, true).is_some());
+        assert!(shortcut_refusal("paste_plain_text", true, false).is_some());
+        assert_eq!(
+            shortcut_refusal("paste_plain_text", true, true).is_none(),
+            !cfg!(target_os = "linux")
+        );
+    }
 
     #[test]
     fn only_listed_actions_are_remote() {

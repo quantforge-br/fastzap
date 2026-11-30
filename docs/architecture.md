@@ -126,9 +126,9 @@ grants the local commands only to the `ui` webview;
 profile photo; notifications join with the desktop-integration phase). The
 calling account is always derived from the webview label, never from
 arguments. `wa_shortcut` only accepts the shortcuts listed in `REMOTE_ACTIONS`
-and applies them to the calling account; paste-as-plain-text reads the
-clipboard, so on Linux it is handled in WebKitGTK's native `key-press-event`
-and on other platforms it requires the focused window. `wa_profile_photo` only
+from the account shown in the focused window, and applies them to it;
+paste-as-plain-text reads the clipboard, so on Linux it is handled in
+WebKitGTK's native `key-press-event`. `wa_profile_photo` only
 downloads from `*.whatsapp.net`, without following redirects and with a byte
 cap. The built-in switcher opens a native menu with the other enabled
 accounts. Settings captured at webview creation (init scripts and proxy)
