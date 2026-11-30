@@ -211,7 +211,12 @@
       }
       const start = active.selectionStart ?? active.value.length;
       const end = active.selectionEnd ?? start;
-      active.setRangeText(text, start, end, "end");
+      try {
+        active.setRangeText(text, start, end, "end");
+      } catch (_error) {
+        // Email and number inputs have no selection API.
+        return document.execCommand("insertText", false, text);
+      }
       active.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
       return true;
     }

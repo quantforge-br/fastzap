@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- Pasting plain text into an email or number field in WhatsApp Web inserts
+  it instead of throwing, as those fields have no selection API.
 - Glyph-only buttons in the sidebar, the downloads list and the About page
   have accessible names, and download row actions show on keyboard focus.
 - The file editor saves with Cmd+S on macOS and ignores Ctrl+Alt+S and
