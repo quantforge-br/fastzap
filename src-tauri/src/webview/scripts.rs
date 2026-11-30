@@ -43,6 +43,12 @@ pub fn document_start(settings: &Settings) -> String {
     out
 }
 
+/// Privacy scripts for a WhatsApp popup window. Popups have no IPC, so the
+/// bridge is left out.
+pub fn popup_document_start(settings: &Settings) -> Option<&'static str> {
+    settings.privacy.webrtc_shield.then_some(WEBRTC_SHIELD)
+}
+
 /// Whether WebRTC must be disabled because it would bypass the proxy.
 pub fn strict_proxy(settings: &Settings) -> bool {
     settings.privacy.strict_proxy && settings.proxy.enabled

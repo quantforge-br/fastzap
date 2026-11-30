@@ -212,6 +212,10 @@
 
 ### Fixed
 
+- WhatsApp Web popups now use the account's proxy, WebRTC shield, strict
+  proxy script, engine options, mute and download handling instead of
+  bypassing them, and a page can no longer open a `data:` document in a new
+  window.
 - Editing an Evolution Go account no longer sends the saved admin key to a
   newly typed server address: another server needs its key typed and one of
   its instances loaded, and `evo_setup` refuses the saved key for any server

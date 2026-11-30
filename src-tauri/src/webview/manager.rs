@@ -21,6 +21,7 @@ use crate::app::window::{MAIN_WINDOW, UI_WEBVIEW};
 use crate::settings::Settings;
 
 const LABEL_PREFIX: &str = "wa-";
+const POPUP_PREFIX: &str = "popup-";
 
 pub fn label(account_id: i64) -> String {
     format!("{LABEL_PREFIX}{account_id}")
@@ -198,6 +199,7 @@ impl WebviewManager {
         let url = Url::parse(navigation::WHATSAPP_URL)?;
 
         let popup_app = app.clone();
+        let popup_account = account.id;
         let mut builder = WebviewBuilder::new(label(account.id), WebviewUrl::External(url))
             .user_agent(user_agent::resolve(&account.user_agent))
             .initialization_script(scripts::document_start(&settings))
@@ -209,8 +211,8 @@ impl WebviewManager {
             // through on_new_window.
             .on_navigation(navigation::is_internal)
             .on_new_window(move |url, features| {
-                if navigation::is_internal(&url) && url.scheme() != "about" {
-                    return match open_internal_popup(&popup_app, features) {
+                if opens_popup(&url) {
+                    return match open_internal_popup(&popup_app, popup_account, features) {
                         Ok(window) => NewWindowResponse::Create { window },
                         Err(e) => {
                             log::warn!("failed to open WhatsApp popup: {e}");
@@ -384,7 +386,7 @@ impl WebviewManager {
 
     pub fn set_muted_all<R: Runtime>(&self, app: &AppHandle<R>, muted: bool) {
         for (l, webview) in app.webviews() {
-            if account_id_from_label(&l).is_some() {
+            if account_id_from_label(&l).is_some() || l.starts_with(POPUP_PREFIX) {
                 set_muted(&webview, muted);
             }
         }
@@ -533,22 +535,37 @@ fn install_plain_paste_shortcut<R: Runtime>(webview: &Webview<R>, account_id: i6
     });
 }
 
+/// Whether a page's `window.open` gets an internal popup. `data:` documents
+/// are refused: they would run page-supplied markup in a new window.
+fn opens_popup(url: &Url) -> bool {
+    navigation::is_internal(url) && !matches!(url.scheme(), "about" | "data")
+}
+
 /// Open a WhatsApp popup (e.g. a media viewer) in its own window that keeps
 /// the account's navigation allowlist, like ZapZap's internal popups. The
 /// opener's request loads into the related view; nothing is exposed to IPC
-/// because popup labels match no capability.
+/// because popup labels match no capability. The popup gets the account
+/// webview's proxy, privacy scripts, engine options, mute and download
+/// handling, so it is no way around them.
 fn open_internal_popup<R: Runtime>(
     app: &AppHandle<R>,
+    account_id: i64,
     features: NewWindowFeatures,
 ) -> anyhow::Result<WebviewWindow<R>> {
     static NEXT_POPUP: AtomicU64 = AtomicU64::new(1);
-    let label = format!("popup-{}", NEXT_POPUP.fetch_add(1, Ordering::Relaxed));
+    let label = format!(
+        "{POPUP_PREFIX}{}",
+        NEXT_POPUP.fetch_add(1, Ordering::Relaxed)
+    );
+    let settings = app.state::<AppState>().settings.get();
     let nav_app = app.clone();
     let popup_app = app.clone();
-    Ok(
+    let download_app = app.clone();
+    let mut builder =
         WebviewWindowBuilder::new(app, label, WebviewUrl::External(Url::parse("about:blank")?))
             .window_features(features)
             .title("FastZap")
+            .devtools(true)
             .on_document_title_changed(|window, title| {
                 let _ = window.set_title(&title);
             })
@@ -563,8 +580,23 @@ fn open_internal_popup<R: Runtime>(
                 open_external(&popup_app, &url);
                 NewWindowResponse::Deny
             })
-            .build()?,
-    )
+            .on_download(move |_webview, event| {
+                crate::downloads::handle_event(&download_app, account_id, event)
+            });
+    if let Some(script) = scripts::popup_document_start(&settings) {
+        builder = builder.initialization_script(script);
+    }
+    if let Some(script) = scripts::all_frames(&settings) {
+        builder = builder.initialization_script_for_all_frames(script);
+    }
+    if let Some(proxy) = crate::proxy::webview_proxy_url(&settings.proxy) {
+        builder = builder.proxy_url(proxy);
+    }
+    let window = builder.build()?;
+    set_muted(window.as_ref(), settings.system.audio_muted);
+    #[cfg(target_os = "linux")]
+    apply_engine_options(window.as_ref(), &settings);
+    Ok(window)
 }
 
 fn open_external<R: Runtime>(app: &AppHandle<R>, url: &Url) {
@@ -630,6 +662,16 @@ mod tests {
         let mut gpu = old.clone();
         gpu.performance.disable_gpu = true;
         assert_ne!(creation_config(&old), creation_config(&gpu));
+    }
+
+    #[test]
+    fn page_data_documents_get_no_popup() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        assert!(opens_popup(&u("https://web.whatsapp.com/media")));
+        assert!(opens_popup(&u("blob:https://web.whatsapp.com/1234")));
+        assert!(!opens_popup(&u("data:text/html,<script>1</script>")));
+        assert!(!opens_popup(&u("about:srcdoc")));
+        assert!(!opens_popup(&u("https://example.com/")));
     }
 
     #[test]
