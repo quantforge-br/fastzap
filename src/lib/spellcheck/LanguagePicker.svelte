@@ -14,7 +14,8 @@
     onmanage,
   }: {
     spell: SpellState;
-    onapply: (languages: string[]) => void;
+    /** Resolves to an error to show, or `null` once applied. */
+    onapply: (languages: string[]) => Promise<string | null>;
     oncancel: () => void;
     onmanage: () => void;
   } = $props();
@@ -23,6 +24,13 @@
   let selected = $state([...original]);
   let query = $state("");
   let feedback = $state("");
+  let applying = $state(false);
+
+  async function apply() {
+    applying = true;
+    feedback = (await onapply(selected)) ?? "";
+    applying = false;
+  }
 
   const options = $derived(
     spell.installed
@@ -142,7 +150,7 @@
       {/if}
       <span class="spacer"></span>
       <button class="btn" onclick={oncancel}>{t("Cancel")}</button>
-      <button class="btn primary" disabled={!selected.length || !changed} onclick={() => onapply(selected)}>
+      <button class="btn primary" disabled={!selected.length || !changed || applying} onclick={apply}>
         {t("Apply")}
       </button>
     </footer>

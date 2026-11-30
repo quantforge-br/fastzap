@@ -6,7 +6,7 @@
   import SelectRow from "$lib/components/settings/SelectRow.svelte";
   import SwitchRow from "$lib/components/settings/SwitchRow.svelte";
   import { languageName, languages, t } from "$lib/i18n/index.svelte";
-  import { app, events, on, spellcheck, type Settings, type SpellState } from "$lib/ipc";
+  import { app, errorMessage, events, on, spellcheck, type Settings, type SpellState } from "$lib/ipc";
   import DictionaryManager from "$lib/spellcheck/DictionaryManager.svelte";
   import { dictionaryLabel, summary } from "$lib/spellcheck/format";
   import LanguagePicker from "$lib/spellcheck/LanguagePicker.svelte";
@@ -46,9 +46,15 @@
       : t("No dictionary available"),
   );
 
-  async function applyLanguages(languages: string[]) {
+  // The picker stays open with the error when the backend refuses.
+  async function applyLanguages(languages: string[]): Promise<string | null> {
+    try {
+      await spellcheck.setLanguages(languages);
+    } catch (e) {
+      return errorMessage(e);
+    }
     spellDialog = null;
-    await spellcheck.setLanguages(languages);
+    return null;
   }
 
   const setDownloads = (downloads: Record<string, unknown>) => patchSettings({ downloads });
@@ -58,8 +64,12 @@
   ]);
 
   async function chooseFolder() {
-    const folder = await app.pickFolder(d.download_path || defaultDir);
-    if (folder) setDownloads({ download_path: folder });
+    try {
+      const folder = await app.pickFolder(d.download_path || defaultDir);
+      if (folder) await setDownloads({ download_path: folder });
+    } catch (e) {
+      console.warn("could not choose the downloads folder", e);
+    }
   }
 </script>
 

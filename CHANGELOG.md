@@ -215,6 +215,9 @@
 
 ### Fixed
 
+- Adding an account or switching Do not disturb in Settings shows an alert
+  when it fails, and the spell checker language picker stays open with the
+  error when the languages cannot be applied instead of closing first.
 - The problem report form shows why a review could not be built instead of
   doing nothing, and ignores clicks while it is being built.
 - The proxy page follows settings changed elsewhere (such as a reset) while

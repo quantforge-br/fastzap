@@ -29,7 +29,10 @@
 
   onMount(() => {
     const unlisten = on<Account[]>(events.accountsChanged, (a) => (list = a));
-    accountsApi.list().then((a) => (list = a));
+    accountsApi
+      .list()
+      .then((a) => (list = a))
+      .catch(() => {});
     return () => unlisten.then((f) => f());
   });
 
@@ -41,7 +44,7 @@
       };
       return;
     }
-    await addAccount();
+    await guard(addAccount(), t("Could not add account"), t("The account could not be added. Please try again."));
   }
 
   async function guard(action: Promise<unknown>, title: string, message: string) {
@@ -136,7 +139,12 @@
             checked={!account.notifications}
             label={t("Do not disturb")}
             disabled={!account.enabled}
-            onchange={(dnd) => setDoNotDisturb(account.id, dnd)}
+            onchange={(dnd) =>
+              guard(
+                setDoNotDisturb(account.id, dnd),
+                t("Could not update account"),
+                t("The account state could not be changed."),
+              )}
           />
         {/snippet}
       </Row>
