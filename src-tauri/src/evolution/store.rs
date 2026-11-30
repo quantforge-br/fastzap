@@ -446,6 +446,14 @@ impl ChatStore {
                 |r| r.get(0),
             )?;
             if exists {
+                // Our copy stays the media cache of the server's row.
+                conn.execute(
+                    "UPDATE messages SET media_file = local.media_file
+                     FROM (SELECT media_file FROM messages WHERE chat = ?1 AND id = ?2) AS local
+                     WHERE messages.chat = ?1 AND messages.id = ?3
+                        AND messages.media_file = '' AND local.media_file <> ''",
+                    params![chat, local, server],
+                )?;
                 conn.execute(
                     "DELETE FROM messages WHERE chat = ?1 AND id = ?2",
                     params![chat, local],
@@ -1924,6 +1932,27 @@ CREATE TABLE IF NOT EXISTS meta (
                 ("5531@s.whatsapp.net".to_owned(), "Bia".to_owned(), 0)
             ]
         );
+    }
+
+    #[test]
+    fn a_send_echoed_before_its_confirmation_keeps_the_media_cache() {
+        let store = ChatStore::in_memory().unwrap();
+        store
+            .apply(&[Change::New(message("L", 10, true, "foto"))], true, None)
+            .unwrap();
+        store.set_media_file(CHAT, "L", "abc.bin").unwrap();
+        let mut echo = message("S", 11, true, "foto");
+        echo.status = Status::Sent;
+        store.apply(&[Change::New(echo)], true, None).unwrap();
+        store.confirm_sent(CHAT, "L", "S").unwrap();
+        let ids: Vec<_> = store
+            .messages(CHAT, None, 10)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids, ["S"]);
+        assert_eq!(store.media(CHAT, "S").unwrap().unwrap().1, "abc.bin");
     }
 
     #[test]

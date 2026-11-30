@@ -80,6 +80,22 @@ describe("evolution chat formatting", () => {
     expect(startsDay(merged[0], merged[1])).toBe(false);
   });
 
+  it("replaces a confirmed send renamed or removed by the store", () => {
+    const pending = message("local", 30, 3);
+    // Renamed in place: same seq, the server's id.
+    const renamed = mergeMessages([message("a", 10, 1), pending], [message("a", 10, 1), message("server", 30, 3)], true);
+    expect(renamed.map((m) => m.id)).toEqual(["a", "server"]);
+    // Dropped for the server's own row, which came first.
+    const echoed = mergeMessages([message("a", 10, 1), pending], [message("a", 10, 1), message("server", 31, 4)], true);
+    expect(echoed.map((m) => m.id)).toEqual(["a", "server"]);
+    // Older pages leave the rest of the list alone.
+    const older = mergeMessages([message("b", 20, 2), pending], [message("a", 10, 1)]);
+    expect(older.map((m) => m.id)).toEqual(["a", "b", "local"]);
+    // The newest page keeps what is older than its range.
+    const kept = mergeMessages([message("a", 10, 1), message("b", 20, 2)], [message("server", 31, 4)], true);
+    expect(kept.map((m) => m.id)).toEqual(["a", "b", "server"]);
+  });
+
   it("labels days relative to today", () => {
     const now = new Date(2026, 10, 4, 12, 0);
     const at = (d: number) => Math.floor(new Date(2026, 10, d, 9, 0).getTime() / 1000);

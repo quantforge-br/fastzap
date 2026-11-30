@@ -150,7 +150,8 @@
     const stick = nearBottom();
     evolution.messages({ accountId, chat: jid }, null, PAGE).then(async (page) => {
       if (jid !== chatJid) return;
-      messages = mergeMessages(messages, page);
+      // A short page is the whole chat.
+      messages = page.length < PAGE ? page : mergeMessages(messages, page, true);
       if (stick) await scrollToBottom();
       if (document.visibilityState === "visible" && page.some((m) => !m.from_me)) {
         evolution.markRead({ accountId, chat: jid }).catch(() => {});

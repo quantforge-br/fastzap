@@ -116,11 +116,23 @@ export function jidForNumber(input: string): string | null {
   return `${digits}@s.whatsapp.net`;
 }
 
-/** Merge a newer page into the loaded list, keeping order by seq position. */
-export function mergeMessages(current: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
-  const byId = new Map(current.map((m) => [m.id, m]));
-  for (const m of incoming) byId.set(m.id, m);
-  return [...byId.values()].sort((a, b) => a.ts - b.ts || a.seq - b.seq);
+const byTime = (a: ChatMessage, b: ChatMessage) => a.ts - b.ts || a.seq - b.seq;
+
+/**
+ * Merge a page into the loaded list, in time order. A row keeps its `seq`
+ * when the store renames it (a confirmed send takes the server's id), so a
+ * page entry replaces the loaded one with the same id or seq. A page of the
+ * newest messages (`newest`) also covers its whole range: what the list held
+ * there and the page lacks was removed from the store.
+ */
+export function mergeMessages(current: ChatMessage[], incoming: ChatMessage[], newest = false): ChatMessage[] {
+  const ids = new Set(incoming.map((m) => m.id));
+  const seqs = new Set(incoming.map((m) => m.seq));
+  const oldest = incoming.reduce<ChatMessage | null>((min, m) => (min && byTime(min, m) <= 0 ? min : m), null);
+  const kept = current.filter(
+    (m) => !ids.has(m.id) && !seqs.has(m.seq) && !(newest && (!oldest || byTime(m, oldest) > 0)),
+  );
+  return [...kept, ...incoming].sort(byTime);
 }
 
 export function connectionText(c: Connection, t: Translate): string {

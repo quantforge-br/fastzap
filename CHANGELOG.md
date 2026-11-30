@@ -212,6 +212,11 @@
 
 ### Fixed
 
+- Sent Evolution Go messages no longer show twice until the chat is reopened:
+  live reloads replace a pending bubble once the store renames it to the
+  server's id or drops it for the server's echo, and an attachment echoed
+  before its confirmation keeps the local media cache instead of downloading
+  it again.
 - An Evolution Go chat open under a contact's LID no longer turns into an
   empty chat when the LID is merged into the phone number's chat: the view
   follows the merge (`chat_merged` event), and sends, receipts, reads and
