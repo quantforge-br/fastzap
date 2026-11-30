@@ -88,12 +88,27 @@ pub async fn evo_setup(
     state: State<'_, AppState>,
     setup: EvolutionSetup,
 ) -> CommandResult<Account> {
-    let admin_key = match (setup.admin_key.trim(), setup.account_id) {
-        ("", Some(id)) => state
-            .secrets
-            .get(&secrets::evolution_admin_key(id))?
-            .map(|s| s.expose().to_owned())
-            .unwrap_or_default(),
+    let current = match setup.account_id {
+        Some(id) => {
+            let account = state.accounts.get(id)?;
+            if account.kind != AccountKind::EvolutionGo {
+                return Err(tr("not an Evolution Go account").into());
+            }
+            Some(account)
+        }
+        None => None,
+    };
+    let admin_key = match (setup.admin_key.trim(), &current) {
+        ("", Some(account)) => {
+            if !saved_key_applies(account.evolution.as_ref(), &setup.base_url) {
+                return Err(tr("Enter the server's admin key.").into());
+            }
+            state
+                .secrets
+                .get(&secrets::evolution_admin_key(account.id))?
+                .map(|s| s.expose().to_owned())
+                .unwrap_or_default()
+        }
         (key, _) => key.to_owned(),
     };
     let (client, admin) = admin_client(&setup.base_url, &admin_key)?;
@@ -121,23 +136,32 @@ pub async fn evo_setup(
         instance_id: Some(instance_id),
         instance_name: Some(instance_name),
     };
-    let account = match setup.account_id {
-        Some(id) => {
-            if state.accounts.get(id)?.kind != AccountKind::EvolutionGo {
-                return Err(tr("not an Evolution Go account").into());
+    let account = match current {
+        Some(current) => {
+            let id = current.id;
+            // Credentials first, so a keyring failure leaves the account on
+            // its old instance with its old credentials.
+            let previous = credentials(&state, id)?;
+            if let Err(e) = store_credentials(&state, id, &admin, &token) {
+                restore_credentials(&state, id, previous);
+                return Err(e);
             }
-            state.accounts.update(
-                id,
-                AccountPatch {
-                    name: Some(setup.name.trim().to_owned()).filter(|n| !n.is_empty()),
-                    evolution: Some(evolution),
-                    ..Default::default()
-                },
-            )?
+            let patch = AccountPatch {
+                name: Some(setup.name.trim().to_owned()).filter(|n| !n.is_empty()),
+                evolution: Some(evolution),
+                ..Default::default()
+            };
+            match state.accounts.update(id, patch) {
+                Ok(account) => account,
+                Err(e) => {
+                    restore_credentials(&state, id, previous);
+                    return Err(e.into());
+                }
+            }
         }
         None => {
             let limit = state.settings.get().system.max_accounts;
-            state.accounts.create(
+            let account = state.accounts.create(
                 NewAccount {
                     name: setup.name.trim().to_owned(),
                     icon: setup.icon,
@@ -145,27 +169,15 @@ pub async fn evo_setup(
                     evolution: Some(evolution),
                 },
                 limit,
-            )?
+            )?;
+            if let Err(e) = store_credentials(&state, account.id, &admin, &token) {
+                restore_credentials(&state, account.id, (None, None));
+                let _ = state.accounts.delete(account.id);
+                return Err(e);
+            }
+            account
         }
     };
-    let stored = state
-        .secrets
-        .set(&secrets::evolution_admin_key(account.id), &admin.0)
-        .and_then(|()| {
-            state
-                .secrets
-                .set(&secrets::evolution_instance_token(account.id), &token.0)
-        });
-    if let Err(e) = stored {
-        if setup.account_id.is_none() {
-            let _ = state.accounts.delete(account.id);
-        }
-        return Err(format!(
-            "{}: {e}",
-            tr("Could not save the credentials in the keyring")
-        )
-        .into());
-    }
     // New credentials or instance: restart the session.
     evo::stop(&app, account.id);
     let list = state.accounts.list()?;
@@ -173,6 +185,66 @@ pub async fn evo_setup(
     effects::on_accounts_changed(&app);
     evo::sync(&app);
     Ok(account)
+}
+
+/// Whether the account's saved admin key may go to `requested`: only to the
+/// server it was saved for.
+fn saved_key_applies(saved: Option<&EvolutionConfig>, requested: &str) -> bool {
+    let saved = saved.and_then(|c| client::parse_base_url(&c.base_url).ok());
+    saved.is_some() && saved == client::parse_base_url(requested).ok()
+}
+
+type Credentials = (Option<Secret>, Option<Secret>);
+
+/// The account's saved admin key and instance token.
+fn credentials(state: &AppState, account_id: i64) -> CommandResult<Credentials> {
+    Ok((
+        state
+            .secrets
+            .get(&secrets::evolution_admin_key(account_id))?,
+        state
+            .secrets
+            .get(&secrets::evolution_instance_token(account_id))?,
+    ))
+}
+
+fn store_credentials(
+    state: &AppState,
+    account_id: i64,
+    admin: &AdminKey,
+    token: &InstanceToken,
+) -> CommandResult<()> {
+    state
+        .secrets
+        .set(&secrets::evolution_admin_key(account_id), &admin.0)
+        .and_then(|()| {
+            state
+                .secrets
+                .set(&secrets::evolution_instance_token(account_id), &token.0)
+        })
+        .map_err(|e| {
+            format!(
+                "{}: {e}",
+                tr("Could not save the credentials in the keyring")
+            )
+            .into()
+        })
+}
+
+/// Put back what `credentials` read; best effort, after a failed setup.
+fn restore_credentials(state: &AppState, account_id: i64, (admin, token): Credentials) {
+    for (key, value) in [
+        (secrets::evolution_admin_key(account_id), admin),
+        (secrets::evolution_instance_token(account_id), token),
+    ] {
+        let restored = match value {
+            Some(value) => state.secrets.set(&key, &value),
+            None => state.secrets.delete(&key),
+        };
+        if let Err(e) = restored {
+            log::warn!("evolution credentials could not be restored: {e}");
+        }
+    }
 }
 
 #[tauri::command]
@@ -875,6 +947,25 @@ mod tests {
             media_kind(mime_for(Path::new("a.xyz"))).0,
             MediaKind::Document
         );
+    }
+
+    #[test]
+    fn the_saved_admin_key_stays_with_its_server() {
+        let saved = EvolutionConfig {
+            base_url: "https://evo.example.com".into(),
+            instance_id: Some("u1".into()),
+            instance_name: None,
+        };
+        assert!(saved_key_applies(
+            Some(&saved),
+            " https://evo.example.com/ "
+        ));
+        assert!(!saved_key_applies(
+            Some(&saved),
+            "https://other.example.com"
+        ));
+        assert!(!saved_key_applies(Some(&saved), "not a url"));
+        assert!(!saved_key_applies(None, "https://evo.example.com"));
     }
 
     #[test]

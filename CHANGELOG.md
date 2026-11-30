@@ -212,6 +212,12 @@
 
 ### Fixed
 
+- Editing an Evolution Go account no longer sends the saved admin key to a
+  newly typed server address: another server needs its key typed and one of
+  its instances loaded, and `evo_setup` refuses the saved key for any server
+  but its own. Reconfiguring writes the credentials before the account and
+  restores the previous ones when either step fails, and a failed new
+  account leaves no key behind in the keyring.
 - Evolution Go messages that arrive in the open chat while FastZap is hidden
   are marked read when the window shows or gets focus again.
 - An Evolution Go message over the 64 KiB limit keeps its draft and reply

@@ -15,6 +15,8 @@
   let baseUrl = $state(DEFAULT_SERVER);
   let adminKey = $state("");
   let hasSavedKey = $state(false);
+  // The server the saved key and instance belong to.
+  let savedServer = $state("");
   let instances = $state<InstanceSummary[] | null>(null);
   let mode = $state<"existing" | "create">("existing");
   let instanceId = $state("");
@@ -28,6 +30,7 @@
     const info = await evolution.info(account.id).catch(() => null);
     if (info) {
       baseUrl = info.base_url;
+      savedServer = info.base_url;
       instanceId = info.instance_id;
       hasSavedKey = info.has_admin_key;
     }
@@ -53,10 +56,15 @@
     }
   }
 
+  const server = (url: string) => url.trim().replace(/\/+$/, "");
+  // Another server needs its own key and one of its instances: the saved key
+  // is never sent elsewhere.
+  const sameServer = $derived(account !== null && savedServer !== "" && server(baseUrl) === server(savedServer));
   const ready = $derived(
     !busy &&
       baseUrl.trim() !== "" &&
-      (adminKey.trim() !== "" || hasSavedKey) &&
+      (adminKey.trim() !== "" || (hasSavedKey && sameServer)) &&
+      (instances !== null || sameServer) &&
       (mode === "existing" ? instanceId !== "" : newInstance.trim() !== ""),
   );
 
@@ -108,7 +116,7 @@
     </label>
     <label>
       {t("Server address")}
-      <input type="url" bind:value={baseUrl} spellcheck="false" onchange={() => (instances = null)} />
+      <input type="url" bind:value={baseUrl} spellcheck="false" oninput={() => (instances = null)} />
     </label>
     <label>
       {t("Admin key")}
@@ -116,8 +124,8 @@
         type="password"
         autocomplete="off"
         bind:value={adminKey}
-        placeholder={hasSavedKey ? t("Saved in the system keyring") : ""}
-        onchange={() => (instances = null)}
+        placeholder={hasSavedKey && sameServer ? t("Saved in the system keyring") : ""}
+        oninput={() => (instances = null)}
       />
     </label>
     <p class="hint muted">
@@ -133,7 +141,7 @@
       >
         {t("Load instances")}
       </button>
-      {#if account && instanceId && instances === null}
+      {#if account && instanceId && instances === null && sameServer}
         <span class="muted">{t("Current instance: {id}", { id: instanceId })}</span>
       {/if}
     </div>
@@ -173,7 +181,7 @@
 
     <footer>
       <button class="btn" onclick={onclose}>{t("Cancel")}</button>
-      <button class="btn primary" disabled={!ready || (instances === null && !account)} onclick={save}>
+      <button class="btn primary" disabled={!ready} onclick={save}>
         {account ? t("Save") : t("Add account")}
       </button>
     </footer>
