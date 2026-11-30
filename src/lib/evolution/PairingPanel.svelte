@@ -49,7 +49,9 @@
   const relink = () =>
     run(async () => {
       await evolution.reconnect(accountId);
-      fetched = await evolution.qr(accountId);
+      // The client may still be starting: its QR code then arrives over the
+      // event stream instead of failing the request.
+      fetched = await evolution.qr(accountId).catch(() => null);
     });
 
   onMount(() => {

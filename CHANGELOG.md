@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- "Link again" on an Evolution Go account no longer shows an error when the
+  restarted client has no QR code yet; the code arrives over the event stream.
 - Evolution Go chats show a contact's new photo when it changes, and contact
   and group names are loaded again after a failed attempt instead of never.
 - The Ctrl+Arrow word navigation fix also works on an empty editor line and
