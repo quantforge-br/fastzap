@@ -143,6 +143,9 @@ pub struct Session {
     journal_failures: AtomicU32,
     contacts_loaded: AtomicBool,
     avatars: Mutex<HashMap<String, (Instant, Option<String>)>>,
+    /// A journal read is scheduled: reconnects must not start a second retry
+    /// chain.
+    catch_up_scheduled: AtomicBool,
     stop: watch::Sender<bool>,
     /// The session's main task; it ends after the socket closed.
     task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
@@ -369,6 +372,7 @@ fn start(app: &AppHandle, account: &Account) {
         journal_failures: AtomicU32::new(0),
         contacts_loaded: AtomicBool::new(false),
         avatars: Mutex::new(HashMap::new()),
+        catch_up_scheduled: AtomicBool::new(false),
         stop: stop_tx,
         task: Mutex::new(None),
         config: (base, instance_id),
@@ -720,7 +724,7 @@ async fn read_journal(app: &AppHandle, session: &Session, reschedule: bool) -> u
                     .saturating_mul(1 << failures.min(5))
                     .min(JOURNAL_RETRY_MAX);
                 log::warn!("evolution journal read failed, retrying in {delay:?}: {e}");
-                spawn_catch_up(app, session.account_id, delay);
+                spawn_catch_up(app, session, delay);
                 return fresh;
             }
             Err(e) => {
@@ -775,7 +779,7 @@ async fn read_journal(app: &AppHandle, session: &Session, reschedule: bool) -> u
     }
     // A long backlog: keep going from the saved cursor after a pause.
     if reschedule {
-        spawn_catch_up(app, session.account_id, JOURNAL_PAUSE);
+        spawn_catch_up(app, session, JOURNAL_PAUSE);
     }
     fresh
 }
@@ -789,11 +793,23 @@ fn canonical(session: &Session, jid: String) -> String {
     })
 }
 
-fn spawn_catch_up(app: &AppHandle, account_id: i64, delay: Duration) {
+/// Read the journal again after `delay`. One read is scheduled at a time, and
+/// a stopped session's read is dropped.
+fn spawn_catch_up(app: &AppHandle, session: &Session, delay: Duration) {
+    if session.catch_up_scheduled.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let app = app.clone();
+    let account_id = session.account_id;
+    let mut stop = session.stop.subscribe();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(delay).await;
+        tokio::select! {
+            () = tokio::time::sleep(delay) => {}
+            _ = stop.wait_for(|s| *s) => return,
+        }
+        // Not stopped, so the account's session is still this one.
         if let Some(session) = app.state::<Evolution>().session(account_id) {
+            session.catch_up_scheduled.store(false, Ordering::SeqCst);
             catch_up(&app, &session).await;
         }
     });

@@ -212,6 +212,9 @@
 
 ### Fixed
 
+- An Evolution Go server whose journal keeps failing no longer gets a new
+  retry loop on every reconnection: one journal read is scheduled at a time,
+  and a stopped session's pending read is dropped.
 - Removing an account waits for its Evolution Go session and its webview to
   close before deleting their data, and reconfiguring an Evolution Go account
   waits for the old socket to close, so the server no longer drops the new
