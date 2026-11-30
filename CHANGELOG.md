@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- WhatsApp Web notifications no longer pile up in the page: a notification
+  replaces the previous one with its tag, and only the 100 newest are kept.
 - Pasting plain text into an email or number field in WhatsApp Web inserts
   it instead of throwing, as those fields have no selection API.
 - Glyph-only buttons in the sidebar, the downloads list and the About page

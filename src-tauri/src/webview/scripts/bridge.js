@@ -34,6 +34,9 @@
 
   // ---- Notifications are routed to the native backend. ----
   const notifications = new Map();
+  // The backend does not report every native close, so the map is bounded:
+  // a tag replaces its previous notification, and the oldest entries go.
+  const MAX_NOTIFICATIONS = 100;
   // Desktop notifications outlive page reloads, so ids carry a random
   // per-document prefix (kept below 2^53) instead of restarting at 1.
   const notificationIdBase = Math.floor(Math.random() * 2 ** 32) * 2 ** 20;
@@ -71,7 +74,15 @@
       this.onshow = null;
       this.onerror = null;
       this._id = notificationIdBase + nextNotificationId++;
+      if (this.tag) {
+        for (const [id, other] of notifications) {
+          if (other.tag === this.tag) notifications.delete(id);
+        }
+      }
       notifications.set(this._id, this);
+      if (notifications.size > MAX_NOTIFICATIONS) {
+        notifications.delete(notifications.keys().next().value);
+      }
       toDataUrl(this.icon).then((icon) =>
         // Closed while the icon was being read: nothing to show.
         notifications.has(this._id) &&
