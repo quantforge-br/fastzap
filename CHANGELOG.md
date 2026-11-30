@@ -215,6 +215,10 @@
 
 ### Fixed
 
+- Advanced customizations show the backend's error text instead of
+  `[object Object]`, report failures to save, reload, toggle or open files
+  instead of failing silently, keep the scope when saving it fails, and no
+  longer show a file list or preview from a scope or tab left meanwhile.
 - Report and error text sanitizing removes `ws://`/`wss://` URL queries and
   bare hex keys of 32 or more digits, a failed Evolution Go send no longer
   quotes the request URL, and report files are only readable by their owner.

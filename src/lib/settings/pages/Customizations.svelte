@@ -11,7 +11,7 @@
   import FileEditor from "$lib/customizations/FileEditor.svelte";
   import { accountKey, custom, type AssetKind, type CustomFile, type Scope } from "$lib/customizations/api";
   import { t } from "$lib/i18n/index.svelte";
-  import { accounts as accountsApi, layout as layoutApi, type Account, type Settings } from "$lib/ipc";
+  import { accounts as accountsApi, errorMessage, layout as layoutApi, type Account, type Settings } from "$lib/ipc";
   import { patchSettings, store } from "$lib/stores/settings.svelte";
 
   import Page from "../Page.svelte";
@@ -46,20 +46,53 @@
     feedback = message;
   }
 
-  async function refresh() {
-    files = await custom.list(scope, kind);
-    if (selected && !files.some((f) => f.name === selected)) selected = null;
-    preview = kind === "css" && selected ? await custom.preview(scope, selected) : null;
+  async function attempt(task: () => Promise<unknown>) {
+    try {
+      await task();
+    } catch (e) {
+      say(errorMessage(e));
+    }
   }
 
-  onMount(async () => {
-    const [list, layout] = await Promise.all([accountsApi.list(), layoutApi.get()]);
-    current = list.find((a) => a.id === layout.active) ?? null;
+  // Only the newest listing and preview land: scope, tab and selection may
+  // change while one is loading.
+  let listing = 0;
+  let previewing = 0;
+
+  async function showPreview(name: string | null) {
+    const run = ++previewing;
+    let shown: string | null = null;
+    try {
+      shown = kind === "css" && name ? await custom.preview(scope, name) : null;
+    } catch {
+      shown = null;
+    }
+    if (run === previewing) preview = shown;
+  }
+
+  async function refresh() {
+    const run = ++listing;
+    try {
+      const list = await custom.list(scope, kind);
+      if (run !== listing) return;
+      files = list;
+      if (selected && !files.some((f) => f.name === selected)) selected = null;
+      await showPreview(selected);
+    } catch (e) {
+      if (run === listing) say(errorMessage(e));
+    }
+  }
+
+  onMount(() => {
     draft = stored(scope);
     refresh();
+    Promise.all([accountsApi.list(), layoutApi.get()])
+      .then(([list, layout]) => (current = list.find((a) => a.id === layout.active) ?? null))
+      .catch((e) => say(errorMessage(e)));
   });
 
-  async function save() {
+  /** Returns whether the draft was saved. */
+  async function save(): Promise<boolean> {
     const patch =
       scope === null
         ? { global: { css: { enabled: draft.css }, js: { enabled: draft.js } } }
@@ -70,14 +103,20 @@
                 : { inherit: false, css: { enabled: draft.css }, js: { enabled: draft.js } },
             },
           };
-    await patchSettings({ customizations: patch });
+    try {
+      await patchSettings({ customizations: patch });
+    } catch (e) {
+      say(errorMessage(e));
+      return false;
+    }
     dirty = false;
     say(t("Customizations saved. Reload pages to apply changes."));
+    return true;
   }
 
   async function changeScope(next: Scope) {
     if (dirty) {
-      await save();
+      if (!(await save())) return;
       say(t("Changes to the previous scope were saved."));
     }
     scope = next;
@@ -98,12 +137,22 @@
   }
 
   async function reload() {
-    await custom.reload(scope);
-    say(t("All pages reloaded."));
+    try {
+      await custom.reload(scope);
+      say(t("All pages reloaded."));
+    } catch (e) {
+      say(errorMessage(e));
+    }
   }
 
   async function toggleFile(file: CustomFile, enabled: boolean) {
-    await custom.setFileEnabled(scope, kind, file.name, enabled);
+    try {
+      await custom.setFileEnabled(scope, kind, file.name, enabled);
+    } catch (e) {
+      say(errorMessage(e));
+      refresh();
+      return;
+    }
     const label = kind === "css" ? (enabled ? "CSS file enabled: {}" : "CSS file disabled: {}") : enabled ? "JS file enabled: {}" : "JS file disabled: {}";
     say(`${t(label).replace("{}", file.name)}. ${t("Save and reload to apply changes.")}`);
     refresh();
@@ -132,7 +181,7 @@
       refresh();
       return null;
     } catch (e) {
-      return String(e) || t(creating ? "Could not create file." : "Could not save file.");
+      return errorMessage(e) || t(creating ? "Could not create file." : "Could not save file.");
     }
   }
 
@@ -144,7 +193,7 @@
         refresh();
       }
     } catch (e) {
-      say(`${t("Could not import file.")} ${e}`);
+      say(`${t("Could not import file.")} ${errorMessage(e)}`);
     }
   }
 
@@ -165,7 +214,7 @@
       selected = result.name;
       refresh();
     } catch (e) {
-      if (urlDialog) urlDialog.error = String(e);
+      if (urlDialog) urlDialog.error = errorMessage(e);
     }
   }
 
@@ -183,7 +232,7 @@
           }
         },
       }),
-      await MenuItem.new({ text: t("Open location"), action: () => custom.openFolder(scope, kind) }),
+      await MenuItem.new({ text: t("Open location"), action: () => attempt(() => custom.openFolder(scope, kind)) }),
       await MenuItem.new({ text: t("Delete"), action: () => (deleting = file.name) }),
     ];
     await (await Menu.new({ items })).popup();
@@ -204,7 +253,7 @@
 
   async function select(name: string) {
     selected = name;
-    preview = kind === "css" ? await custom.preview(scope, name) : null;
+    await showPreview(name);
   }
 
   async function uploadPreview() {
@@ -300,7 +349,7 @@
         <button class="btn" disabled={locked} onclick={() => (urlDialog = { url: "", name: "", error: "" })}>
           {t("Import URL")}
         </button>
-        <button class="btn" onclick={() => custom.openFolder(scope, kind)}>{t("Open folder")}</button>
+        <button class="btn" onclick={() => attempt(() => custom.openFolder(scope, kind))}>{t("Open folder")}</button>
       </div>
       <div class="files">
         {#if files.length === 0}
@@ -353,7 +402,7 @@
     {#if feedback}<span class="muted small feedback">{feedback}</span>{/if}
     <button class="btn" disabled={!dirty} onclick={discard}>{t("Discard")}</button>
     <button class="btn" onclick={reload}>{t("Reload page")}</button>
-    <button class="btn" onclick={async () => (await save(), reload())}>{t("Save and reload")}</button>
+    <button class="btn" onclick={async () => (await save()) && reload()}>{t("Save and reload")}</button>
     <button class="btn primary" disabled={!dirty} onclick={save}>{t("Save")}</button>
   </div>
 </Page>

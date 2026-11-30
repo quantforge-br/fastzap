@@ -2,6 +2,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+export { errorMessage } from "./error";
+
 import type { Account } from "./generated/Account";
 import type { AppInfo } from "./generated/AppInfo";
 import type { PerformanceSettings } from "./generated/PerformanceSettings";
