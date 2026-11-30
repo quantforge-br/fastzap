@@ -23,15 +23,30 @@ pub fn resolve_locale(setting: &str) -> String {
     } else {
         setting.to_owned()
     };
-    raw.split('.').next().unwrap_or("en").replace('-', "_")
+    raw.split(['.', '@'])
+        .next()
+        .unwrap_or("en")
+        .replace('-', "_")
 }
 
 fn sys_locale() -> String {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
+    locale_from(|key| std::env::var(key).ok())
+}
+
+/// gettext's order: the first `LANGUAGE` entry, unless the locale is unset or
+/// `C`, then `LC_ALL`, `LC_MESSAGES` and `LANG`.
+fn locale_from(var: impl Fn(&str) -> Option<String>) -> String {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
-        .filter_map(|k| std::env::var(k).ok())
-        .find(|v| !v.is_empty() && v != "C" && v != "POSIX")
-        .unwrap_or_else(|| "en".into())
+        .filter_map(|key| var(key))
+        .find(|v| !v.is_empty() && v != "C" && v != "POSIX");
+    let language = locale.as_ref().and_then(|_| {
+        var("LANGUAGE")?
+            .split(':')
+            .find(|entry| !entry.is_empty())
+            .map(str::to_owned)
+    });
+    language.or(locale).unwrap_or_else(|| "en".into())
 }
 
 /// Pick the best catalog for a locale: exact (`pt_BR`), then language (`pt`).
@@ -87,6 +102,29 @@ mod tests {
     fn locale_resolution() {
         assert_eq!(resolve_locale("pt_BR.UTF-8"), "pt_BR");
         assert_eq!(resolve_locale("pt-BR"), "pt_BR");
+        assert_eq!(resolve_locale("sr_RS@latin"), "sr_RS");
+    }
+
+    #[test]
+    fn the_system_locale_follows_gettext() {
+        fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+            move |key| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, v)| (*v).to_owned())
+            }
+        }
+        assert_eq!(
+            locale_from(env(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "pt_BR:en")])),
+            "pt_BR"
+        );
+        // LANGUAGE is ignored under the C locale.
+        assert_eq!(locale_from(env(&[("LANG", "C"), ("LANGUAGE", "de")])), "en");
+        assert_eq!(
+            locale_from(env(&[("LC_ALL", "fr_FR.UTF-8"), ("LANG", "de_DE")])),
+            "fr_FR.UTF-8"
+        );
     }
 
     #[test]

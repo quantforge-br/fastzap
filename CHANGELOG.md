@@ -215,6 +215,9 @@
 
 ### Fixed
 
+- The system language follows gettext's order: the first `LANGUAGE` entry
+  wins over `LC_ALL`, `LC_MESSAGES` and `LANG` (unless the locale is `C`),
+  and locale modifiers such as `@latin` are dropped.
 - A download saved over an existing file on another filesystem is copied to
   a hidden `.part` file first, so a failed copy leaves neither a partial file
   nor a truncated original.
