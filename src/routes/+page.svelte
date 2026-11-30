@@ -192,10 +192,30 @@
     openPanel(action.action);
   }
 
+  // A dialog in front of everything: app shortcuts would act behind it.
+  const modal = $derived(
+    confirm !== null ||
+      editTarget !== null ||
+      removing !== null ||
+      prompts.length > 0 ||
+      permissionPrompts.length > 0 ||
+      reportDialog.open ||
+      pendingReport !== null ||
+      showUpdate ||
+      startup === "onboarding",
+  );
+
+  // Escape answers the close question before an open panel sees it.
+  function onKeydownCapture(e: KeyboardEvent) {
+    if (!confirm || e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    answerClose(false);
+  }
+
   // The menu accelerators are not installed while the local UI has focus.
   function onKeydown(e: KeyboardEvent) {
-    if (confirm && e.key === "Escape") return answerClose(false);
-    if (e.repeat || startup === "onboarding") return;
+    if (e.repeat || e.defaultPrevented || modal) return;
     const action = shortcutFor(e);
     if (!action) return;
     e.preventDefault();
@@ -397,7 +417,7 @@
   />
 {/if}
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} onkeydowncapture={onKeydownCapture} />
 
 
 {#if pendingReport}
@@ -620,6 +640,8 @@
   .backdrop {
     position: fixed;
     inset: 0;
+    /* Above every other dialog (40..60): these questions come from outside. */
+    z-index: 70;
     display: grid;
     place-items: center;
     background: rgb(0 0 0 / 40%);

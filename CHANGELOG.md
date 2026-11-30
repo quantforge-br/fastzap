@@ -212,6 +212,10 @@
 
 ### Fixed
 
+- The close confirmation and the crash report question show above settings,
+  downloads and other dialogs; Escape on the close confirmation no longer
+  also closes the panel behind it, and app shortcuts wait while a dialog is
+  open.
 - `Ctrl++` zooms in on keyboard layouts where `+` needs Shift (US, UK), in
   the account pages and in FastZap's own interface.
 - The menu shows the Zoom in and Keyboard shortcuts accelerators again
