@@ -215,6 +215,9 @@
 
 ### Fixed
 
+- Report and error text sanitizing removes `ws://`/`wss://` URL queries and
+  bare hex keys of 32 or more digits, a failed Evolution Go send no longer
+  quotes the request URL, and report files are only readable by their owner.
 - The Evolution Go chat list no longer reloads on every journal poll that
   only repeats events already stored; it reloads when a push name actually
   changes.

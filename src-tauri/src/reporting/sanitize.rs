@@ -11,7 +11,8 @@ const REMOVED: &str = "[removed]";
 static HOME_PATH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(^|[^\w])(/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\[^\\\s]+)").unwrap()
 });
-static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"https?://[^\s<>"]+"#).unwrap());
+static URL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?:https?|wss?)://[^\s<>"]+"#).unwrap());
 /// `(prefix, pattern)` pairs; the prefix group stands in for a look-behind.
 static PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [
@@ -28,6 +29,8 @@ static PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"(?i)()\b(?:bearer|token|authorization|apikey)\s*[:=]?\s*[A-Za-z0-9._~+/=-]{8,}",
         // cookies
         r"(?i)()\b(?:set-cookie|cookie)\s*[:=]\s*[^\r\n;]+(?:;[^\r\n]*)?",
+        // bare keys and tokens (an Evolution Go key echoed in an error)
+        r"()\b[0-9a-fA-F]{32,}\b",
         // uuid
         r"()\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b",
         // phone numbers
@@ -162,6 +165,16 @@ mod tests {
         }
         assert!(out.contains("$HOME/x"));
         assert!(out.contains("https://web.whatsapp.com/[removed]"));
+    }
+
+    #[test]
+    fn socket_urls_and_bare_keys_are_removed() {
+        let key = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+        let out = text(&format!(
+            "ws failed: wss://evo.example/ws?token=abc&instanceId=1; body {key}"
+        ));
+        assert!(!out.contains("token=abc") && !out.contains(key), "{out}");
+        assert!(out.contains("wss://evo.example/[removed]"));
     }
 
     #[test]

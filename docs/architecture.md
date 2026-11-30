@@ -292,13 +292,15 @@ follow Enchant normalization (`pt-PT` → `pt_PT`).
 `reporting` follows ZapZap's `core/reporting`; nothing leaves the device without
 user review.
 
-- `sanitize`: strips personal paths, URL query/fragment, emails, chat IDs,
-  tokens, cookies, UUIDs, and phones; in JSON documents it drops secret-looking
-  keys and preserves well-formed IDs, versions, and timestamps.
+- `sanitize`: strips personal paths, `http(s)`/`ws(s)` URL paths and queries,
+  emails, chat IDs, tokens (including bare hex keys of 32+ digits), cookies,
+  UUIDs, and phones; in JSON documents it drops secret-looking keys and
+  preserves well-formed IDs, versions, and timestamps.
 - `document`: manual report (`manual_problem`), panic (`automatic_crash`), and
   unclean previous session (`unexpected_shutdown`); English Markdown and URL
   `github.com/quantforge-br/fastzap/issues/new?title=…` (title only).
-- `store`: `<data>/reports/<id>.json`, at most 20 reports and 30 days; statuses
+- `store`: `<data>/reports/<id>.json` (mode `0600` on Unix, like the session
+  marker), at most 20 reports and 30 days; statuses
   `pending`, `pending_review`, `copied`, `opened_on_github`.
 - `session`: `.session-active` with `startup`/`running`/`shutdown` phases
   (`crashed` after a panic); removed on `RunEvent::Exit`. A leftover marker

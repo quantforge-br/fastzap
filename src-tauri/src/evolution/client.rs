@@ -324,7 +324,7 @@ fn sanitize_message(raw: &str) -> String {
 fn map_send_error(err: reqwest::Error) -> EvoError {
     // Once the request may have reached the server the outcome is unknown.
     if err.is_connect() {
-        EvoError::Network(sanitize_message(&err.to_string()))
+        EvoError::Network(sanitize_message(&err.without_url().to_string()))
     } else {
         EvoError::Ambiguous
     }

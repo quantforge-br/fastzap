@@ -58,7 +58,7 @@ impl ReportStore {
         std::fs::create_dir_all(&self.dir)?;
         let path = self.dir.join(format!("{}.json", record.id));
         let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(record)?)?;
+        super::write_private(&tmp, &serde_json::to_vec_pretty(record)?)?;
         std::fs::rename(tmp, path)
     }
 
@@ -159,6 +159,13 @@ mod tests {
         let first = store.save(json!({"n": 0}), ReportStatus::Pending).unwrap();
         store.set_status(&first.id, ReportStatus::Copied).unwrap();
         assert_eq!(store.get(&first.id).unwrap().status, ReportStatus::Copied);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let path = dir.path().join(format!("{}.json", first.id));
+            let mode = std::fs::metadata(path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
 
         // An old record and garbage are removed on the next listing.
         let mut old = first.clone();

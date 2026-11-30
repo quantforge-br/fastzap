@@ -49,7 +49,7 @@ fn write_marker(dir: &Path, phase: &str) {
     });
     let tmp = dir.join(format!("{MARKER}.tmp"));
     let ok = std::fs::create_dir_all(dir).is_ok()
-        && std::fs::write(&tmp, marker.to_string()).is_ok()
+        && super::write_private(&tmp, marker.to_string().as_bytes()).is_ok()
         && std::fs::rename(&tmp, &path).is_ok();
     if !ok {
         log::warn!("could not write the session marker");
