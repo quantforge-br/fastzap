@@ -189,6 +189,7 @@ impl WebviewManager {
                 && !wanted.contains(&id)
             {
                 let _ = webview.close();
+                self.forget_loads(id);
             }
         }
 
@@ -249,10 +250,18 @@ impl WebviewManager {
                 open_external(&popup_app, &url);
                 NewWindowResponse::Deny
             })
-            .on_page_load(|webview, payload| {
-                if payload.event() == PageLoadEvent::Finished {
-                    on_page_ready(&webview);
+            .on_page_load(|webview, payload| match payload.event() {
+                // A reload: queued scripts wait for the new document.
+                PageLoadEvent::Started => {
+                    if let Some(id) = account_id_from_label(webview.label()) {
+                        webview
+                            .app_handle()
+                            .state::<AppState>()
+                            .webviews
+                            .page_started(id);
+                    }
                 }
+                PageLoadEvent::Finished => on_page_ready(&webview),
             });
 
         // Tauri's drag-drop handler swallows OS file drops. WebView2 and
@@ -364,6 +373,17 @@ impl WebviewManager {
             }
         }
         self.eval(app, account_id, &script);
+    }
+
+    fn page_started(&self, account_id: i64) {
+        self.loads.lock().unwrap().ready.remove(&account_id);
+    }
+
+    /// A closed page never loads: its queued scripts go too.
+    fn forget_loads(&self, account_id: i64) {
+        let mut loads = self.loads.lock().unwrap();
+        loads.ready.remove(&account_id);
+        loads.pending.retain(|(id, _)| *id != account_id);
     }
 
     fn page_loaded<R: Runtime>(&self, webview: &Webview<R>, account_id: i64) {
@@ -676,6 +696,21 @@ fn data_store_identifier(account_id: i64) -> [u8; 16] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reloads_and_closed_pages_stop_counting_as_loaded() {
+        let manager = WebviewManager::default();
+        {
+            let mut loads = manager.loads.lock().unwrap();
+            loads.ready.extend([1, 2]);
+            loads.pending = vec![(2, "a".into()), (3, "b".into())];
+        }
+        manager.page_started(1);
+        manager.forget_loads(2);
+        let loads = manager.loads.lock().unwrap();
+        assert!(loads.ready.is_empty());
+        assert_eq!(loads.pending, [(3, "b".to_owned())]);
+    }
 
     #[test]
     fn privacy_and_proxy_changes_need_new_webviews() {

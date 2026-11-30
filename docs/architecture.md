@@ -517,7 +517,9 @@ send re-emit `Chats` to update the ticks.
    (`activation-token` or `desktop-startup-id`) to the window.
 4. The window starts hidden with `start_background` or `--hideStart`, except
    while initial setup is unfinished. First-launch links wait for the page to
-   load (`eval_when_ready`).
+   load (`eval_when_ready`; a reload or a closed page resets that state), and
+   the page then waits up to 30 s for WhatsApp's chat list (`#side`) before
+   clicking the link.
 5. `tauri-plugin-window-state` restores the `main` window's size, position, and
    maximization (never visibility) and saves on exit.
 6. Closing the window calls `app::lifecycle::request_close`: with

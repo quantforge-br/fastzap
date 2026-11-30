@@ -302,7 +302,14 @@
     document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
   };
 
-  const openDeepLink = (href) => {
+  // WhatsApp's own click handler opens the link. Before the chat list is
+  // mounted the anchor would navigate instead, which FastZap refuses.
+  const LINK_WAIT_MS = 30000;
+  const openDeepLink = (href, waited = 0) => {
+    if (!document.querySelector("#side") && waited < LINK_WAIT_MS) {
+      setTimeout(() => openDeepLink(href, waited + 500), 500);
+      return;
+    }
     const a = document.createElement("a");
     a.href = href;
     document.body.appendChild(a);

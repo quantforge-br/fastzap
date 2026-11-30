@@ -215,6 +215,10 @@
 
 ### Fixed
 
+- Links opened at startup wait for WhatsApp's chat list before being clicked,
+  instead of navigating the page (which is refused), and scripts queued for
+  a page wait again while it reloads; scripts queued for a removed or
+  disabled account are dropped.
 - Switching accounts focuses what is shown: the local UI while a dialog or
   the grid covers the accounts, or when the account is an Evolution Go one,
   instead of a hidden WhatsApp page.
