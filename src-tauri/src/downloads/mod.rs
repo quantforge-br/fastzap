@@ -626,8 +626,15 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     if std::fs::rename(from, to).is_ok() {
         return Ok(());
     }
-    // Across filesystems: copy, then drop the staged file.
-    std::fs::copy(from, to)?;
+    // Across filesystems: copy next to the target, then rename over it, so a
+    // failed copy leaves neither a partial file nor a damaged original.
+    let name = to.file_name().unwrap_or_default().to_string_lossy();
+    let part = to.with_file_name(format!(".{name}.part"));
+    let copied = std::fs::copy(from, &part).and_then(|_| std::fs::rename(&part, to));
+    if let Err(err) = copied {
+        let _ = std::fs::remove_file(&part);
+        return Err(err);
+    }
     std::fs::remove_file(from)
 }
 

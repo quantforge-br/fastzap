@@ -215,6 +215,9 @@
 
 ### Fixed
 
+- A download saved over an existing file on another filesystem is copied to
+  a hidden `.part` file first, so a failed copy leaves neither a partial file
+  nor a truncated original.
 - The unread count reads the first number of a WhatsApp Web title instead of
   joining every digit in it, and the total saturates instead of overflowing.
 - A group key share that carries message context info no longer shows up as
