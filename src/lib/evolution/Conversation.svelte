@@ -95,8 +95,18 @@
       }
     });
     unlisten.catch((e) => { if (!disposed) failure = errorMessage(e); });
+    // Messages that arrived while the window was hidden are read once it shows.
+    const readOnReturn = () => {
+      if (document.visibilityState === "visible" && chat.unread > 0) {
+        evolution.markRead(target).catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", readOnReturn);
+    window.addEventListener("focus", readOnReturn);
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", readOnReturn);
+      window.removeEventListener("focus", readOnReturn);
       unlisten.then((stop) => stop()).catch(() => {});
     };
   });

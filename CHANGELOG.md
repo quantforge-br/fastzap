@@ -212,6 +212,8 @@
 
 ### Fixed
 
+- Evolution Go messages that arrive in the open chat while FastZap is hidden
+  are marked read when the window shows or gets focus again.
 - An Evolution Go message over the 64 KiB limit keeps its draft and reply
   and shows the error, instead of clearing the composer before the backend
   refused it.
