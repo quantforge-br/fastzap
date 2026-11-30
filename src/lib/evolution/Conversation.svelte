@@ -117,46 +117,71 @@
     if (list) list.scrollTop = list.scrollHeight;
   }
 
-  // A new chat: load its newest page and mark it read.
+  // Bumped per chat shown, so a reply for another chat is dropped.
+  let shown = 0;
+
+  // A new chat: forget the previous one, load its newest page and mark it read.
   $effect(() => {
     const jid = chatJid;
-    messages = [];
-    exhausted = false;
-    replyTo = null;
-    editing = null;
-    draft = "";
-    attachments = [];
-    dragging = false;
-    lightbox = null;
-    failure = "";
-    requestedOlder = false;
-    menu = null;
-    chatMenu = false;
-    evolution.messages({ accountId, chat: jid }, null, PAGE).then(async (page) => {
-      if (jid !== chatJid) return;
-      messages = page;
-      exhausted = page.length < PAGE;
-      await scrollToBottom();
+    const current = ++shown;
+    untrack(() => {
+      messages = [];
+      exhausted = false;
+      replyTo = null;
+      editing = null;
+      draft = "";
+      attachments = [];
+      dragging = false;
+      lightbox = null;
+      failure = "";
+      requestedOlder = false;
+      menu = null;
+      chatMenu = false;
+      emojiPicker = false;
+      atBottom = true;
+      media = {};
+      mediaErrors = {};
+      playingId = null;
+      autostartId = null;
     });
+    evolution
+      .messages({ accountId, chat: jid }, null, PAGE)
+      .then(async (page) => {
+        if (current !== shown) return;
+        messages = page;
+        exhausted = page.length < PAGE;
+        await scrollToBottom();
+      })
+      .catch((e) => {
+        if (current === shown) failure = errorMessage(e);
+      });
     evolution.markRead({ accountId, chat: jid }).catch(() => {});
     const opened = { accountId, chat: jid };
     return () => stopTyping(opened);
   });
 
-  // Live changes: reload the newest page and merge it.
+  // Live changes of the chat shown: reload the newest page and merge it. A
+  // switch to another chat is the effect above's to load.
+  let live = { jid: "", version: 0 };
   $effect(() => {
-    if (version === 0) return;
-    const jid = chatJid;
-    const stick = nearBottom();
-    evolution.messages({ accountId, chat: jid }, null, PAGE).then(async (page) => {
-      if (jid !== chatJid) return;
-      // A short page is the whole chat.
-      messages = page.length < PAGE ? page : mergeMessages(messages, page, true);
-      if (stick) await scrollToBottom();
-      if (document.visibilityState === "visible" && page.some((m) => !m.from_me)) {
-        evolution.markRead({ accountId, chat: jid }).catch(() => {});
-      }
-    });
+    const next = { jid: chatJid, version };
+    const previous = live;
+    live = next;
+    if (next.jid !== previous.jid || next.version === previous.version || next.version === 0) return;
+    const current = shown;
+    const stick = untrack(nearBottom);
+    evolution
+      .messages({ accountId, chat: next.jid }, null, PAGE)
+      .then(async (page) => {
+        if (current !== shown) return;
+        // A short page is the whole chat.
+        messages = page.length < PAGE ? page : mergeMessages(messages, page, true);
+        if (stick) await scrollToBottom();
+        if (document.visibilityState === "visible" && page.some((m) => !m.from_me)) {
+          evolution.markRead({ accountId, chat: next.jid }).catch(() => {});
+        }
+      })
+      .catch(() => {});
   });
 
   let loadingOlder = false;
@@ -175,6 +200,8 @@
       messages = mergeMessages(messages, page);
       await tick();
       list.scrollTop = list.scrollHeight - height;
+    } catch (e) {
+      if (from.chat === chatJid) failure = errorMessage(e);
     } finally {
       loadingOlder = false;
     }

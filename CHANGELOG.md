@@ -212,6 +212,11 @@
 
 ### Fixed
 
+- Switching Evolution Go chats quickly no longer shows the previous chat's
+  messages or leaves the scroll button stuck: a live reload no longer races
+  the new chat's first page, late replies for another chat are dropped,
+  load failures are shown, and the chat's media, players, emoji picker and
+  scroll state are reset instead of keeping large media in memory.
 - An Evolution Go chat opened from a notification no longer pulls the view
   back to it whenever a contact photo loads, and is not reopened after
   closing settings, downloads or the grid: the request is consumed once.
