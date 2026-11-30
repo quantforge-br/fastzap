@@ -3,6 +3,7 @@
 use tauri::{AppHandle, Emitter, State};
 
 use super::CommandResult;
+use crate::accounts::AccountKind;
 use crate::app::actions;
 use crate::app::events::LAYOUT_CHANGED;
 use crate::app::state::AppState;
@@ -77,9 +78,27 @@ pub fn open_chat_by_number(
     let id = account_id
         .or_else(|| state.webviews.active())
         .ok_or(tr("no active account"))?;
-    state
-        .webviews
-        .navigate(&app, id, deeplink::open_chat_url(&target));
+    let account = state.accounts.get(id)?;
+    if !account.enabled {
+        return Err(tr("The account is disabled.").into());
+    }
+    if account.kind == AccountKind::EvolutionGo {
+        // The native chat has no draft to fill from here.
+        if !target.message.is_empty() {
+            return Err(tr("Evolution Go accounts open the chat without a message.").into());
+        }
+        let chat = format!(
+            "{}{}@s.whatsapp.net",
+            target.country_code, target.national_number
+        );
+        if !crate::evolution::open_chat(&app, id, &chat) {
+            return Err(tr("not running").into());
+        }
+    } else {
+        state
+            .webviews
+            .navigate(&app, id, deeplink::open_chat_url(&target));
+    }
     actions::activate(&app, id);
     Ok(())
 }

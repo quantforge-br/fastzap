@@ -114,16 +114,21 @@ pub fn mark_ready<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-/// Open a `whatsapp:`/wa.me link in the active WhatsApp Web account, once
-/// its page has loaded.
+/// Open a `whatsapp:`/wa.me link in a WhatsApp Web account, once its page
+/// has loaded: the active one, or else the first enabled one, which is then
+/// shown. Evolution Go and disabled accounts have no page to open it.
 pub fn open_link<R: Runtime>(app: &AppHandle<R>, link: &str) -> bool {
     let Some(script) = crate::webview::deeplink::open_deep_link_script(link) else {
         return false;
     };
     let state = app.state::<AppState>();
-    let Some(id) = state.webviews.active() else {
+    let Some(id) = super::actions::web_account(app, state.webviews.active()) else {
+        log::warn!("no enabled WhatsApp Web account to open a link");
         return false;
     };
+    if state.webviews.active() != Some(id) {
+        super::actions::activate(app, id);
+    }
     state.webviews.eval_when_ready(app, id, script);
     window::show(app);
     true

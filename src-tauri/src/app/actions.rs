@@ -7,7 +7,7 @@ use ts_rs::TS;
 use super::events::{LAYOUT_CHANGED, UI_ACTION};
 use super::state::AppState;
 use super::window;
-use crate::accounts::{AccountKind, AccountPatch};
+use crate::accounts::{Account, AccountKind, AccountPatch};
 use crate::settings::ThemeMode;
 use crate::webview::{clipboard, scripts};
 
@@ -187,6 +187,23 @@ pub fn activate_nth<R: Runtime>(app: &AppHandle<R>, n: usize) {
     }
 }
 
+/// `preferred` when it is an enabled WhatsApp Web account, or else the first
+/// enabled one.
+pub fn web_account<R: Runtime>(app: &AppHandle<R>, preferred: Option<i64>) -> Option<i64> {
+    let accounts = app.state::<AppState>().accounts.list().ok()?;
+    pick_web_account(&accounts, preferred)
+}
+
+fn pick_web_account(accounts: &[Account], preferred: Option<i64>) -> Option<i64> {
+    let mut web = accounts
+        .iter()
+        .filter(|a| a.enabled && a.kind == AccountKind::WhatsappWeb);
+    let first = web.clone().next().map(|a| a.id);
+    web.find(|a| Some(a.id) == preferred)
+        .map(|a| a.id)
+        .or(first)
+}
+
 pub fn activate<R: Runtime>(app: &AppHandle<R>, account_id: i64) {
     let state = app.state::<AppState>();
     if !state.accounts.get(account_id).is_ok_and(|a| a.enabled) {
@@ -241,4 +258,39 @@ pub fn apply_page_theme<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<AppState>();
     let dark = super::theme::is_dark(app, &state.settings.get());
     state.webviews.eval_all(app, &scripts::apply_theme(dark));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn account(id: i64, kind: AccountKind, enabled: bool) -> Account {
+        Account {
+            id,
+            name: String::new(),
+            icon: None,
+            enabled,
+            zoom: 1.0,
+            kind,
+            position: id,
+            user_agent: "Default".into(),
+            notifications: true,
+            evolution: None,
+        }
+    }
+
+    #[test]
+    fn links_open_in_an_enabled_whatsapp_web_account() {
+        let accounts = [
+            account(1, AccountKind::WhatsappWeb, false),
+            account(2, AccountKind::EvolutionGo, true),
+            account(3, AccountKind::WhatsappWeb, true),
+            account(4, AccountKind::WhatsappWeb, true),
+        ];
+        assert_eq!(pick_web_account(&accounts, Some(4)), Some(4));
+        assert_eq!(pick_web_account(&accounts, Some(2)), Some(3));
+        assert_eq!(pick_web_account(&accounts, Some(1)), Some(3));
+        assert_eq!(pick_web_account(&accounts, None), Some(3));
+        assert_eq!(pick_web_account(&accounts[..2], Some(2)), None);
+    }
 }

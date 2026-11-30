@@ -1044,15 +1044,22 @@ fn notify(app: &AppHandle, session: &Session, incoming: &[Message]) {
 
 /// A notification of an Evolution account was clicked: open its chat.
 pub fn notification_clicked(app: &AppHandle, account_id: i64, chat: &str) {
-    if app.state::<Evolution>().session(account_id).is_some() && !chat.is_empty() {
-        emit(
-            app,
-            UiEvent::OpenChat {
-                account_id,
-                chat: chat.to_owned(),
-            },
-        );
+    open_chat(app, account_id, chat);
+}
+
+/// Ask the UI to open `chat` in the account's native chat view; false when
+/// the account has no running session.
+pub fn open_chat(app: &AppHandle, account_id: i64, chat: &str) -> bool {
+    let Some(session) = app.state::<Evolution>().session(account_id) else {
+        return false;
+    };
+    if chat.is_empty() {
+        return false;
     }
+    // A known LID contact opens its phone chat.
+    let chat = canonical(&session, chat.to_owned());
+    emit(app, UiEvent::OpenChat { account_id, chat });
+    true
 }
 
 #[cfg(test)]

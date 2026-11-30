@@ -212,6 +212,11 @@
 
 ### Fixed
 
+- `whatsapp:` and wa.me links open in the first enabled WhatsApp Web account
+  when the active one is an Evolution Go account, instead of waiting forever
+  for a page that never loads. Open chat by number opens the chat natively in
+  an Evolution Go account (without a prefilled message) and reports a
+  disabled account instead of doing nothing.
 - An Evolution Go server whose journal keeps failing no longer gets a new
   retry loop on every reconnection: one journal read is scheduled at a time,
   and a stopped session's pending read is dropped.
