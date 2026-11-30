@@ -212,6 +212,9 @@
 
 ### Fixed
 
+- An Evolution Go send answered with 502 or 504 by a reverse proxy is shown
+  as possibly sent instead of failed, so sending it again warns that it may
+  arrive twice.
 - Older Evolution Go messages keep loading after the oldest message shown was
   confirmed under its server id or moved by a LID merge: pages now end at
   that message's time and order instead of looking it up by row.

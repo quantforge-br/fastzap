@@ -386,8 +386,8 @@ send re-emit `Chats` to update the ticks.
 - `evolution::client`: REST adapter. `AdminKey` and `InstanceToken` are
   distinct types; non-2xx responses become `EvoError` before opening
   `{message, data}`, and server messages go through `reporting::sanitize`.
-  Sends that time out after leaving become `Ambiguous` and are never retried
-automatically.
+  Sends that time out after leaving, or get a 502/504 from a proxy, become
+  `Ambiguous` and are never retried automatically.
 - `evolution::ws`: one socket per instance (`/ws?token=<admin>&instanceId=`),
   ping every 20 s (65 s with no frame at all, not even pong, drops the socket;
   writes and close have a 10 s deadline), 1 s to 60 s backoff, unbounded frame

@@ -442,6 +442,13 @@ impl Client {
             .send()
             .await
             .map_err(map_send_error)?;
+        // A reverse proxy gave up waiting: the server may still send it.
+        if matches!(
+            response.status(),
+            StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT
+        ) {
+            return Err(EvoError::Ambiguous);
+        }
         Self::finish(response).await
     }
 
@@ -1060,6 +1067,29 @@ mod tests {
         assert!(matches!(
             c.edit(&token(), "1@s.whatsapp.net", "SERVER1", "x").await,
             Err(EvoError::Ambiguous)
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_gateway_error_leaves_a_send_unknown() {
+        let server = MockServer::start().await;
+        Mock::given(path("/send/text"))
+            .respond_with(ResponseTemplate::new(504))
+            .mount(&server)
+            .await;
+        Mock::given(path("/message/edit"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&server)
+            .await;
+        let c = client(&server).await;
+        assert!(matches!(
+            c.send_text(&token(), "5511999999999", "hi", "L1", None)
+                .await,
+            Err(EvoError::Ambiguous)
+        ));
+        assert!(matches!(
+            c.edit(&token(), "1@s.whatsapp.net", "S1", "x").await,
+            Err(EvoError::Http { status: 500, .. })
         ));
     }
 
