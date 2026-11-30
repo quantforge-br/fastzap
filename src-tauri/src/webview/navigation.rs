@@ -16,9 +16,11 @@ pub fn is_internal(url: &Url) -> bool {
         return true;
     }
     if scheme == "about" {
-        return url.as_str() != "about:blank";
+        // `about:blank` (with any fragment) would blank the account's page.
+        return url.path() != "blank";
     }
-    matches!(scheme.as_str(), "http" | "https")
+    // WhatsApp is served over HTTPS only; a cleartext URL is not its page.
+    scheme == "https"
         && url
             .host_str()
             .is_some_and(|h| ALLOWED_HOSTS.contains(&h.to_ascii_lowercase().as_str()))
@@ -44,6 +46,8 @@ mod tests {
         assert!(is_internal(&u("blob:https://web.whatsapp.com/abc")));
         assert!(is_internal(&u("data:text/plain,hi")));
         assert!(!is_internal(&u("about:blank")));
+        assert!(!is_internal(&u("about:blank#top")));
+        assert!(!is_internal(&u("http://web.whatsapp.com/")));
         assert!(!is_internal(&u("https://example.com/")));
         assert!(!is_internal(&u("https://web.whatsapp.com.evil.com/")));
         assert!(!is_internal(&u("file:///etc/passwd")));

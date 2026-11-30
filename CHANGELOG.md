@@ -657,6 +657,8 @@
 
 ### Changed
 
+- The WhatsApp Web navigation allowlist only accepts its hosts over HTTPS
+  and refuses `about:blank` with a fragment as well as without one.
 - Svelte components read IPC rejections through the shared `errorMessage`
   helper in `$lib/ipc` instead of local copies.
 - The upload size cap, file reading and MIME table live in the `upload`

@@ -75,7 +75,9 @@ account, `webview::manager` creates a child webview with `Window::add_child`
 - `on_navigation`/`on_new_window` enforcing the host allowlist. As in ZapZap,
   `on_navigation` only blocks outside hosts (WhatsApp loads background frames
   such as `flows.whatsapp.net`); user-opened links arrive via `on_new_window`
-  and go to the browser. Popups for allowed hosts open in a related `popup-<n>`
+  and go to the browser. Allowed hosts are matched over HTTPS only, and
+  `about:blank` (with any fragment) is refused, unlike ZapZap. Popups for
+  allowed hosts open in a related `popup-<n>`
   window, with the same allowlist and no command access; it also gets the
   account's proxy, WebRTC shield, strict-proxy script, engine options, mute,
   and download handling. `data:` URLs never open a popup;
