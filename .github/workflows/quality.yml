@@ -87,6 +87,7 @@ jobs:
             echo "::error::Translation catalogs are out of date. Run pnpm i18n and commit the result."
             exit 1
           fi
+      - run: pnpm i18n:coverage
       - run: pnpm check
       - run: pnpm test
 

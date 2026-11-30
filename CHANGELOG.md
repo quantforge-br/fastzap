@@ -663,6 +663,8 @@
 
 ### Changed
 
+- The `frontend` CI job runs `pnpm i18n:coverage`, so a source string without
+  a Brazilian Portuguese translation fails the build.
 - The WhatsApp Web navigation allowlist only accepts its hosts over HTTPS
   and refuses `about:blank` with a fragment as well as without one.
 - Svelte components read IPC rejections through the shared `errorMessage`

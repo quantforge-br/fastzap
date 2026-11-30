@@ -24,6 +24,8 @@ Preferences live in `settings.json` in the app's configuration directory
 
 When updating `po/*.po`, run `pnpm i18n` and commit the generated JSON in
 `src/lib/i18n/catalogs/`. New UI strings use the English text as `msgid`.
+`pnpm i18n:coverage` lists source strings missing from `po/pt_BR.po`; the
+`frontend` CI job fails while any is missing.
 
 ## Packaging
 
