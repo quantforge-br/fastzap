@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- The problem report form shows why a review could not be built instead of
+  doing nothing, and ignores clicks while it is being built.
 - The proxy page follows settings changed elsewhere (such as a reset) while
   its draft is untouched, and after Apply it shows the saved values, so a
   strict proxy dropped for a proxy kind without support no longer leaves

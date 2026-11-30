@@ -25,21 +25,29 @@
   let busy = $state(false);
 
   async function toReview() {
+    if (busy) return;
     if (!description.trim()) {
       warning = t("Describe what happened before continuing.");
       return;
     }
     warning = "";
-    view = await reporting.preview({
-      category,
-      description,
-      expected,
-      frequency,
-      include_system: includeSystem,
-      include_error: includeError,
-      include_logs: includeLogs,
-    });
-    page = "review";
+    busy = true;
+    try {
+      view = await reporting.preview({
+        category,
+        description,
+        expected,
+        frequency,
+        include_system: includeSystem,
+        include_error: includeError,
+        include_logs: includeLogs,
+      });
+      page = "review";
+    } catch (e) {
+      warning = errorMessage(e);
+    } finally {
+      busy = false;
+    }
   }
 
   async function handoff() {
@@ -116,7 +124,7 @@
       {#if warning}<p class="warning" role="alert">{warning}</p>{/if}
       <footer>
         <button class="btn" onclick={onclose}>{t("Cancel")}</button>
-        <button class="btn primary" onclick={toReview}>{t("Review report")}</button>
+        <button class="btn primary" disabled={busy} onclick={toReview}>{t("Review report")}</button>
       </footer>
     {:else if view}
       <h2>{t("Review your report")}</h2>
