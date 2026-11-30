@@ -124,40 +124,40 @@ pub enum UserstyleError {
     InvalidTarget,
 }
 
+const MOZ_DOCUMENT: &[u8] = b"@-moz-document";
+
 /// Keep the bodies of `@-moz-document` blocks that target whatsapp.com.
 /// `strict` rejects userstyles without such a block; otherwise the raw text
-/// is used, as ZapZap does at injection time.
+/// is used, as ZapZap does at injection time. Comments and strings are
+/// skipped, so a `}` inside them does not end a block.
 pub fn normalize_userstyle(text: &str, strict: bool) -> Result<String, UserstyleError> {
-    if !text.contains("@-moz-document") {
-        return Ok(text.to_string());
-    }
+    let bytes = text.as_bytes();
     let mut kept = Vec::new();
-    let mut rest = text;
-    while let Some(at) = rest.find("@-moz-document") {
-        let after = &rest[at..];
-        let Some(open) = after.find('{') else { break };
-        let header = after[..open].to_lowercase();
-        let body_start = open + 1;
-        let mut depth = 1;
-        let mut end = None;
-        for (i, c) in after[body_start..].char_indices() {
-            match c {
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        end = Some(body_start + i);
-                        break;
-                    }
-                }
-                _ => {}
+    let mut found = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        if let Some(next) = skip_opaque(bytes, i) {
+            i = next;
+            continue;
+        }
+        if bytes[i..].len() >= MOZ_DOCUMENT.len()
+            && bytes[i..i + MOZ_DOCUMENT.len()].eq_ignore_ascii_case(MOZ_DOCUMENT)
+        {
+            found = true;
+            let Some((open, close)) = block(bytes, i + MOZ_DOCUMENT.len()) else {
+                break;
+            };
+            // Indices sit on ASCII bytes, so they are char boundaries.
+            if text[i..open].to_lowercase().contains("whatsapp.com") {
+                kept.push(text[open + 1..close].trim().to_string());
             }
+            i = close + 1;
+            continue;
         }
-        let Some(end) = end else { break };
-        if header.contains("whatsapp.com") {
-            kept.push(after[body_start..end].trim().to_string());
-        }
-        rest = &after[end + 1..];
+        i += 1;
+    }
+    if !found {
+        return Ok(text.to_string());
     }
     if kept.is_empty() {
         return if strict {
@@ -167,6 +167,60 @@ pub fn normalize_userstyle(text: &str, strict: bool) -> Result<String, Userstyle
         };
     }
     Ok(kept.join("\n\n"))
+}
+
+/// The end of the comment or string starting at `i`, if one does.
+fn skip_opaque(bytes: &[u8], i: usize) -> Option<usize> {
+    match bytes[i] {
+        b'/' if bytes.get(i + 1) == Some(&b'*') => Some(
+            bytes[i + 2..]
+                .windows(2)
+                .position(|w| w == b"*/")
+                .map_or(bytes.len(), |p| i + 2 + p + 2),
+        ),
+        quote @ (b'"' | b'\'') => {
+            let mut j = i + 1;
+            while j < bytes.len() {
+                match bytes[j] {
+                    b'\\' => j += 2,
+                    // CSS ends an unterminated string at the line end.
+                    b'\n' => return Some(j),
+                    c if c == quote => return Some(j + 1),
+                    _ => j += 1,
+                }
+            }
+            Some(bytes.len())
+        }
+        _ => None,
+    }
+}
+
+/// The first `{` after `from` and its matching `}`.
+fn block(bytes: &[u8], from: usize) -> Option<(usize, usize)> {
+    let mut open = None;
+    let mut depth = 0usize;
+    let mut i = from;
+    while i < bytes.len() {
+        if let Some(next) = skip_opaque(bytes, i) {
+            i = next;
+            continue;
+        }
+        match bytes[i] {
+            b'{' => {
+                open.get_or_insert(i);
+                depth += 1;
+            }
+            b'}' if open.is_some() => {
+                depth -= 1;
+                if depth == 0 {
+                    return open.map(|open| (open, i));
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Script replacing FastZap's custom `<style>` tags with `entries`.
@@ -248,6 +302,23 @@ mod tests {
         );
         assert_eq!(normalize_userstyle(other, false).unwrap(), other);
         assert_eq!(normalize_userstyle("plain{}", true).unwrap(), "plain{}");
+    }
+
+    #[test]
+    fn userstyle_blocks_skip_braces_in_comments_and_strings() {
+        let text = "/* @-moz-document domain(\"x.org\") { */\n\
+            @-MOZ-DOCUMENT domain('web.whatsapp.com') {\n\
+              a::after { content: \"}\"; } /* } */ b { content: '\\'}'; }\n\
+            }";
+        assert_eq!(
+            normalize_userstyle(text, true).unwrap(),
+            "a::after { content: \"}\"; } /* } */ b { content: '\\'}'; }"
+        );
+        // An unterminated block keeps nothing.
+        assert_eq!(
+            normalize_userstyle("@-moz-document domain(\"web.whatsapp.com\") { a {", true),
+            Err(UserstyleError::InvalidTarget)
+        );
     }
 
     #[test]

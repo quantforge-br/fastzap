@@ -215,6 +215,9 @@
 
 ### Fixed
 
+- Userstyles keep their WhatsApp blocks when a comment or string holds a
+  brace (`content: "}"`) or the at-rule is written in another case
+  (`@-MOZ-DOCUMENT`), instead of being cut short or rejected.
 - Links opened at startup wait for WhatsApp's chat list before being clicked,
   instead of navigating the page (which is refused), and scripts queued for
   a page wait again while it reloads; scripts queued for a removed or
