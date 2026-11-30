@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- A group key share that carries message context info no longer shows up as
+  an unsupported Evolution Go message.
 - Evolution Go media cache files are written to a temporary name and then
   renamed, so a concurrent save or a crash never leaves a truncated file.
 - Spell checker languages and recent languages lose repeated entries even

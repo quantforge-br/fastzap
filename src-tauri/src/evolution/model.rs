@@ -761,7 +761,15 @@ fn parse_body(env: Envelope<'_>, message: &Value) -> Option<Change> {
             emoji: str_at(reaction, "text").to_owned(),
         });
     }
-    if message.get("senderKeyDistributionMessage").is_some() && message.as_object()?.len() == 1 {
+    // A bare group key share, possibly with its envelope's context info.
+    if message.get("senderKeyDistributionMessage").is_some()
+        && message.as_object()?.keys().all(|k| {
+            matches!(
+                k.as_str(),
+                "senderKeyDistributionMessage" | "messageContextInfo"
+            )
+        })
+    {
         return None;
     }
 
@@ -1382,6 +1390,11 @@ mod tests {
         assert!(matches!(single(parse(&revoke)), Change::Revoke { .. }));
         let notice = live(json!({"protocolMessage": {"type": 5}}));
         assert_eq!(parse(&notice), Event::Changes(vec![]));
+        let key_share = live(
+            json!({"senderKeyDistributionMessage": {"groupID": "1@g.us"},
+            "messageContextInfo": {"messageSecret": "x"}}),
+        );
+        assert_eq!(parse(&key_share), Event::Changes(vec![]));
     }
 
     #[test]
