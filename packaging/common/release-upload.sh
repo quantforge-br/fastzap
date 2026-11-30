@@ -17,8 +17,14 @@ fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VERSION="$("${HERE}/version.sh")"
+RC="${TAG#v}"
+RC="${RC#"${VERSION}"-rc.}"
 case "${TAG#v}" in
-  "${VERSION}" | "${VERSION}"-rc.[1-9]*) ;;
+  "${VERSION}") ;;
+  "${VERSION}"-rc.*) [[ ${RC} =~ ^[1-9][0-9]*$ ]] || {
+    echo "release-upload.sh: tag ${TAG} has a malformed release candidate number" >&2
+    exit 1
+  } ;;
   *)
     echo "release-upload.sh: tag ${TAG} does not match app version ${VERSION}" >&2
     exit 1

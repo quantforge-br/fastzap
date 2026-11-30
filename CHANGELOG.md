@@ -217,6 +217,8 @@
 
 ### Fixed
 
+- `release-upload.sh` refuses release candidate tags whose number is not a
+  positive integer, such as `-rc.1x`.
 - The Arch package keeps an existing 256x256 icon folder instead of failing
   to move `256x256@2` onto it.
 - The desktop entries no longer repeat the application name in `Keywords`,
