@@ -36,7 +36,7 @@
     if (e.key === "Escape") {
       e.preventDefault();
       oncancel();
-    } else if (e.ctrlKey && (e.key === "s" || e.key === "S")) {
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
       e.preventDefault();
       save();
     }

@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- The file editor saves with Cmd+S on macOS and ignores Ctrl+Alt+S and
+  Ctrl+Shift+S.
 - The Users menu no longer starts with a separator when no account is
   enabled, and the Chat menu reads "By phone number" in every catalog.
 - Customization messages fill their `{}` placeholders in order, so an account
