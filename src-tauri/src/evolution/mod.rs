@@ -758,7 +758,7 @@ async fn read_journal(app: &AppHandle, session: &Session, reschedule: bool) -> u
             Ok(applied) => {
                 fresh += applied.fresh;
                 // Push names change the list without touching a chat.
-                if applied.chats.is_empty() && !events.is_empty() {
+                if applied.chats.is_empty() && applied.names {
                     emit(
                         app,
                         UiEvent::Chats {
@@ -890,7 +890,7 @@ fn handle(app: &AppHandle, session: &Session, payload: &serde_json::Value, live:
         Event::PushName { jid, name } => {
             if !jid.is_empty()
                 && !name.is_empty()
-                && session.store.set_push_name(&jid, &name).is_ok()
+                && matches!(session.store.set_push_name(&jid, &name), Ok(true))
             {
                 emit(app, UiEvent::Chats { account_id });
             }

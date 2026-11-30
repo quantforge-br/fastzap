@@ -216,6 +216,9 @@ pub struct Applied {
     /// Live messages stored now rather than already held: a journal read
     /// that finds some recovered what the socket never carried.
     pub fresh: usize,
+    /// A contact's push name changed, which renames chats without touching
+    /// their messages.
+    pub names: bool,
 }
 
 impl Applied {
@@ -414,7 +417,7 @@ impl ChatStore {
                 }
                 Event::History(history) => apply_history(&tx, history, &mut applied)?,
                 Event::PushName { jid, name } if !jid.is_empty() && !name.is_empty() => {
-                    upsert_push_name(&tx, &canonical(&tx, jid)?, name)?;
+                    applied.names |= upsert_push_name(&tx, &canonical(&tx, jid)?, name)?;
                 }
                 _ => {}
             }
@@ -557,7 +560,8 @@ impl ChatStore {
         tx.commit()
     }
 
-    pub fn set_push_name(&self, jid: &str, name: &str) -> StoreResult<()> {
+    /// Returns whether the name changed.
+    pub fn set_push_name(&self, jid: &str, name: &str) -> StoreResult<bool> {
         let conn = self.conn.lock().unwrap();
         upsert_push_name(&conn, &canonical(&conn, jid)?, name)
     }
@@ -947,13 +951,15 @@ fn shown_status(status: Status, own: bool) -> Status {
     }
 }
 
-fn upsert_push_name(conn: &Connection, jid: &str, name: &str) -> StoreResult<()> {
-    conn.execute(
+/// Returns whether the stored name changed.
+fn upsert_push_name(conn: &Connection, jid: &str, name: &str) -> StoreResult<bool> {
+    let changed = conn.execute(
         "INSERT INTO contacts (jid, push_name) VALUES (?1, ?2)
-         ON CONFLICT (jid) DO UPDATE SET push_name = excluded.push_name",
+         ON CONFLICT (jid) DO UPDATE SET push_name = excluded.push_name
+         WHERE contacts.push_name IS NOT excluded.push_name",
         params![jid, name],
     )?;
-    Ok(())
+    Ok(changed > 0)
 }
 
 fn display_name(conn: &Connection, jid: &str) -> StoreResult<String> {
@@ -1767,6 +1773,19 @@ CREATE TABLE IF NOT EXISTS meta (
         assert_eq!(applied.fresh, 2);
         let replay = store.apply_journal(&events, Some("4")).unwrap();
         assert_eq!(replay.fresh, 0);
+    }
+
+    #[test]
+    fn only_a_new_push_name_counts_as_a_change() {
+        let store = ChatStore::in_memory().unwrap();
+        let name = |name: &str| Event::PushName {
+            jid: CHAT.into(),
+            name: name.into(),
+        };
+        assert!(store.apply_journal(&[name("Ana")], None).unwrap().names);
+        assert!(!store.apply_journal(&[name("Ana")], None).unwrap().names);
+        assert!(!store.set_push_name(CHAT, "Ana").unwrap());
+        assert!(store.set_push_name(CHAT, "Ana B").unwrap());
     }
 
     #[test]

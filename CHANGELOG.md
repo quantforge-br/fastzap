@@ -215,6 +215,9 @@
 
 ### Fixed
 
+- The Evolution Go chat list no longer reloads on every journal poll that
+  only repeats events already stored; it reloads when a push name actually
+  changes.
 - An Evolution Go send answered with 502 or 504 by a reverse proxy is shown
   as possibly sent instead of failed, so sending it again warns that it may
   arrive twice.
