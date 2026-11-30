@@ -1,6 +1,7 @@
 <script lang="ts">
   // ZapZap's "Multiple downloads" question and Download dialog.
   import { t } from "$lib/i18n/index.svelte";
+  import { dismiss } from "$lib/components/dismiss";
   import { app, downloads, type DownloadDecision, type DownloadPrompt } from "$lib/ipc";
 
   let { prompt, ondone }: { prompt: DownloadPrompt; ondone: () => void } = $props();
@@ -27,6 +28,11 @@
   onkeydowncapture={(e) => {
     if (e.key === "Escape") {
       e.preventDefault();
+      // Esc closes the More menu first.
+      if (moreOpen) {
+        moreOpen = false;
+        return;
+      }
       // Esc blocks in the multiple-downloads question, as in ZapZap.
       answer(prompt.kind === "multiple" ? "block" : "cancel");
     }
@@ -57,7 +63,7 @@
             {t("More")} ▾
           </button>
           {#if moreOpen}
-            <div class="menu" role="menu">
+            <div class="menu" role="menu" use:dismiss={() => (moreOpen = false)}>
               <button role="menuitem" onclick={() => answer("save_as")}>{t("Save as")}</button>
               <button role="menuitem" onclick={() => ((moreOpen = false), app.openPath(prompt.folder))}>
                 {t("Open folder")}

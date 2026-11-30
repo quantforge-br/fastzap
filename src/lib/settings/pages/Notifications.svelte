@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dismiss } from "$lib/components/dismiss";
   import Section from "$lib/components/settings/Section.svelte";
   import SwitchRow from "$lib/components/settings/SwitchRow.svelte";
   import { t } from "$lib/i18n/index.svelte";
@@ -37,7 +38,7 @@
           {t("Privacy")} ▾
         </button>
         {#if presetsOpen}
-          <div class="menu" role="menu">
+          <div class="menu" role="menu" use:dismiss={() => (presetsOpen = false)}>
             {#each PRESETS as preset (preset.label)}
               <button role="menuitem" onclick={() => applyPreset(preset.values)}>{t(preset.label)}</button>
             {/each}

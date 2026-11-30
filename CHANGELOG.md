@@ -215,6 +215,9 @@
 
 ### Fixed
 
+- The notification privacy presets and the download dialog's More menu
+  close on a click outside or on Escape, which no longer closes Settings or
+  cancels the download underneath.
 - Adding an account or switching Do not disturb in Settings shows an alert
   when it fails, and the spell checker language picker stays open with the
   error when the languages cannot be applied instead of closing first.
