@@ -59,6 +59,13 @@ export function t(source: string, params?: Record<string, string | number>): str
   return format(active.catalog?.messages[source] || source, params);
 }
 
+/// Fill ZapZap-style `{}` placeholders in order. Each value is inserted once,
+/// so a value that itself contains `{}` or `$&` stays as it is.
+export function fill(text: string, ...values: string[]): string {
+  let next = 0;
+  return text.replace(/\{\}/g, (match) => (next < values.length ? values[next++] : match));
+}
+
 /// Plural-aware translation; `{count}` is filled with `n` unless given.
 export function tn(
   singular: string,

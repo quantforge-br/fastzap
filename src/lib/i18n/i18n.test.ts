@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { compilePlural } from "./plural";
-import { catalogCode, setLocale, t, tn } from "./index.svelte";
+import { catalogCode, fill, setLocale, t, tn } from "./index.svelte";
 
 describe("plural expressions", () => {
   it("evaluates gettext rules", () => {
@@ -37,5 +37,13 @@ describe("catalogs", () => {
     expect(tn("{count} available", "{count} available", 1)).toMatch(/1/);
     setLocale("en");
     expect(t("Quit")).toBe("Quit");
+  });
+});
+
+describe("fill", () => {
+  it("fills placeholders in order without touching the values", () => {
+    expect(fill("Current account: {} ({})", "a {} b", "7")).toBe("Current account: a {} b (7)");
+    expect(fill("File saved: {}", "x$&y.css")).toBe("File saved: x$&y.css");
+    expect(fill("{} and {}", "one")).toBe("one and {}");
   });
 });

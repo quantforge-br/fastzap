@@ -10,7 +10,7 @@
   import Switch from "$lib/components/settings/Switch.svelte";
   import FileEditor from "$lib/customizations/FileEditor.svelte";
   import { accountKey, custom, type AssetKind, type CustomFile, type Scope } from "$lib/customizations/api";
-  import { t } from "$lib/i18n/index.svelte";
+  import { fill, t } from "$lib/i18n/index.svelte";
   import { accounts as accountsApi, errorMessage, layout as layoutApi, type Account, type Settings } from "$lib/ipc";
   import { patchSettings, store } from "$lib/stores/settings.svelte";
 
@@ -154,7 +154,7 @@
       return;
     }
     const label = kind === "css" ? (enabled ? "CSS file enabled: {}" : "CSS file disabled: {}") : enabled ? "JS file enabled: {}" : "JS file disabled: {}";
-    say(`${t(label).replace("{}", file.name)}. ${t("Save and reload to apply changes.")}`);
+    say(`${fill(t(label), file.name)}. ${t("Save and reload to apply changes.")}`);
     refresh();
   }
 
@@ -176,7 +176,7 @@
     try {
       const saved = await custom.write(scope, kind, editor?.oldName ?? null, name, content);
       editor = null;
-      say(t(creating ? "File created: {}" : "File saved: {}").replace("{}", saved));
+      say(fill(t(creating ? "File created: {}" : "File saved: {}"), saved));
       selected = saved;
       refresh();
       return null;
@@ -208,8 +208,8 @@
       urlDialog = null;
       say(
         kind === "css" && !result.preview
-          ? t("File imported: {}. No preview found, upload one manually.").replace("{}", result.name)
-          : t("File imported: {}").replace("{}", result.name),
+          ? fill(t("File imported: {}. No preview found, upload one manually."), result.name)
+          : fill(t("File imported: {}"), result.name),
       );
       selected = result.name;
       refresh();
@@ -225,7 +225,7 @@
         text: t("Duplicate"),
         action: async () => {
           try {
-            say(t("File duplicated: {}").replace("{}", await custom.duplicate(scope, kind, file.name)));
+            say(fill(t("File duplicated: {}"), await custom.duplicate(scope, kind, file.name)));
             refresh();
           } catch {
             say(t("Could not duplicate file."));
@@ -286,9 +286,7 @@
     <Row title={t("Apply to")} description={t("Account customizations can inherit or extend the global configuration.")}>
       <p class="muted small">
         {current
-          ? t("Current account: {} ({})")
-              .replace("{}", current.name || t("Unnamed account"))
-              .replace("{}", String(current.id))
+          ? fill(t("Current account: {} ({})"), current.name || t("Unnamed account"), String(current.id))
           : t("Current account: unavailable")}
       </p>
       {#snippet control()}
@@ -412,7 +410,7 @@
     {kind}
     title={editor.oldName === null
       ? t("Create file")
-      : t(kind === "css" ? "Edit CSS: {}" : "Edit JavaScript: {}").replace("{}", editor.oldName)}
+      : fill(t(kind === "css" ? "Edit CSS: {}" : "Edit JavaScript: {}"), editor.oldName)}
     name={editor.name}
     content={editor.content}
     onsave={saveEditor}
@@ -447,7 +445,7 @@
 {#if deleting}
   <ConfirmDialog
     title={t("Confirm deletion")}
-    message={t("Delete selected {} file: {}?").replace("{}", kind === "css" ? "CSS" : "JS").replace("{}", deleting)}
+    message={fill(t("Delete selected {} file: {}?"), kind === "css" ? "CSS" : "JS", deleting ?? "")}
     confirmLabel={t("Yes")}
     cancelLabel={t("No")}
     danger

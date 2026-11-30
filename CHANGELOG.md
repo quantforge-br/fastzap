@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- Customization messages fill their `{}` placeholders in order, so an account
+  or file name containing `{}` or `$&` is shown as it is.
 - Settings pages follow a live language change: the Performance page's
   "not available" note and the About subtitle, which now names the running
   platform instead of always Linux. Copying text to the clipboard logs a
