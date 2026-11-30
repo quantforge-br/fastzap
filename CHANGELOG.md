@@ -215,6 +215,10 @@
 
 ### Fixed
 
+- The proxy page follows settings changed elsewhere (such as a reset) while
+  its draft is untouched, and after Apply it shows the saved values, so a
+  strict proxy dropped for a proxy kind without support no longer leaves
+  unsaved changes behind; Restore defaults reports failures.
 - Sync profile photo in the account dialog no longer stays disabled for good:
   it re-enables after an unchanged photo, an error, or 15 s without an
   answer (reporting that no photo is available), and it is hidden for

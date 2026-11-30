@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
 
   import Row from "$lib/components/settings/Row.svelte";
   import Section from "$lib/components/settings/Section.svelte";
@@ -29,19 +29,35 @@
   let confirmRestore = $state(false);
 
   onMount(() => {
-    app.proxyPasswordPresent().then((present) => {
-      hasPassword = present;
-      showAuth = present || !!draft.user;
+    app
+      .proxyPasswordPresent()
+      .then((present) => {
+        hasPassword = present;
+        showAuth = present || !!draft.user;
+      })
+      .catch(() => {});
+  });
+
+  const edited = (proxy: ProxySettings, strictProxy: boolean) =>
+    JSON.stringify({ ...draft, port: Number(port) || 0 }) !== JSON.stringify(proxy) ||
+    strict !== strictProxy ||
+    passwordDirty;
+
+  // A change made elsewhere (reset, another window) replaces a draft the
+  // user has not touched.
+  let base = untrack(() => ({ proxy: { ...s.proxy }, strict: s.privacy.strict_proxy }));
+  $effect(() => {
+    const next = { proxy: { ...s.proxy }, strict: s.privacy.strict_proxy };
+    untrack(() => {
+      const touched = edited(base.proxy, base.strict);
+      base = next;
+      if (!touched) discard();
     });
   });
 
   const needsServer = $derived(SERVER_KINDS.includes(draft.kind));
   const strictAvailable = $derived(draft.enabled && STRICT_KINDS.includes(draft.kind));
-  const dirty = $derived(
-    JSON.stringify({ ...draft, port: Number(port) || 0 }) !== JSON.stringify(s.proxy) ||
-      strict !== s.privacy.strict_proxy ||
-      passwordDirty,
-  );
+  const dirty = $derived(edited(s.proxy, s.privacy.strict_proxy));
   const status = $derived.by(() => {
     const p = s.proxy;
     let text =
@@ -77,10 +93,15 @@
         await app.setProxyPassword(password);
         hasPassword = password !== "";
       }
+      const strictProxy = strict && (strictAvailable || strict === s.privacy.strict_proxy);
       await patchSettings({
         proxy: { ...draft, host: draft.host.trim(), port: portNumber },
-        privacy: { strict_proxy: strict && (strictAvailable || strict === s.privacy.strict_proxy) },
+        privacy: { strict_proxy: strictProxy },
       });
+      // The draft becomes what was saved, so it is clean again.
+      draft = { ...draft, host: draft.host.trim(), port: portNumber };
+      port = String(portNumber || "");
+      strict = strictProxy;
       password = "";
       passwordDirty = false;
     } catch {
@@ -90,10 +111,14 @@
 
   async function restore() {
     confirmRestore = false;
-    await app.setProxyPassword("");
-    hasPassword = false;
-    await patchSettings({ proxy: DEFAULT_PROXY });
-    discard();
+    try {
+      await app.setProxyPassword("");
+      hasPassword = false;
+      await patchSettings({ proxy: DEFAULT_PROXY });
+      discard();
+    } catch {
+      error = t("Unable to apply the proxy settings. The previous proxy remains active.");
+    }
   }
 </script>
 
