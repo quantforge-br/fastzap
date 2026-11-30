@@ -671,6 +671,8 @@
 
 ### Changed
 
+- `docs/maintenance.md` lists `packaging/arch/install.sh` in the shellcheck
+  command, matching CI.
 - The `frontend` CI job runs `pnpm i18n:coverage`, so a source string without
   a Brazilian Portuguese translation fails the build.
 - The WhatsApp Web navigation allowlist only accepts its hosts over HTTPS

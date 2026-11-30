@@ -85,7 +85,8 @@ the Flatpak exports `io.github.quantmind_br.fastzap.desktop`.
 Validators: `packaging/common/version.sh --check`,
 `desktop-file-validate packaging/share/applications/*.desktop`,
 `appstreamcli validate --no-net packaging/share/metainfo/*.xml`, and
-`shellcheck packaging/common/*.sh packaging/snap/prepare.sh` (also in the
+`shellcheck packaging/common/*.sh packaging/arch/install.sh
+packaging/snap/prepare.sh` (also in the
 `packaging` job of `quality.yml`).
 
 Publishing: `Release Candidate` (input `rc`, a positive integer, only from
