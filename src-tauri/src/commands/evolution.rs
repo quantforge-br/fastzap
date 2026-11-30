@@ -280,6 +280,8 @@ pub fn evo_set_open_chat(
 #[tauri::command]
 pub async fn evo_mark_read(app: AppHandle, account_id: i64, chat: String) -> CommandResult<()> {
     let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
     let ids = session.store.mark_read(&chat)?;
     evo::refresh_unread(&app, &session);
     let _ = app.emit(evo::EVOLUTION_EVENT, evo::UiEvent::Chats { account_id });
@@ -300,6 +302,8 @@ pub async fn evo_typing(
     composing: bool,
 ) -> CommandResult<()> {
     let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
     let state = if composing { "composing" } else { "paused" };
     session
         .client
@@ -433,6 +437,8 @@ pub async fn evo_send_text(
         return Err(tr("The message is empty or too long.").into());
     }
     let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
     let quote = quote_for(&session, &chat, quote.as_deref())?;
     let sent_quote = quote.as_ref().map(client_quote);
     let message = pending_message(&chat, MessageKind::Text, &text, "", "");
@@ -455,6 +461,8 @@ pub async fn evo_retry(
     id: String,
 ) -> CommandResult<()> {
     let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
     let Some(message) = session.store.message(&chat, &id)? else {
         return Err(tr("message not found").into());
     };
@@ -503,6 +511,8 @@ pub async fn evo_send_file(
 ) -> CommandResult<bool> {
     use tauri_plugin_dialog::DialogExt;
     let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
     let path = match path {
         Some(path) => path,
         None => {
@@ -561,6 +571,8 @@ pub async fn evo_react(
     emoji: String,
 ) -> CommandResult<()> {
     let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
     let Some(target) = session.store.message(&chat, &id)? else {
         return Err(tr("message not found").into());
     };
@@ -610,6 +622,8 @@ pub async fn evo_edit(
     text: String,
 ) -> CommandResult<()> {
     let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
     let message = own_message(&session, &chat, &id)?;
     if message.kind != MessageKind::Text || text.trim().is_empty() || text.len() > MAX_TEXT {
         return Err(tr("Only text messages can be edited.").into());
@@ -640,6 +654,8 @@ pub async fn evo_delete(
     id: String,
 ) -> CommandResult<()> {
     let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
     own_message(&session, &chat, &id)?;
     session.client.delete(&session.token, &chat, &id).await?;
     let applied = session.store.apply(
@@ -741,6 +757,8 @@ pub async fn evo_media(
     id: String,
 ) -> CommandResult<String> {
     let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
     let (mime, bytes) = media_bytes(&session, &chat, &id).await?;
     Ok(format!(
         "data:{mime};base64,{}",
@@ -758,6 +776,8 @@ pub async fn evo_save_media(
     id: String,
 ) -> CommandResult<()> {
     let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
     let (mime, bytes) = media_bytes(&session, &chat, &id).await?;
     let suggested = session
         .store
@@ -773,6 +793,8 @@ pub async fn evo_save_media(
 #[tauri::command]
 pub async fn evo_load_older(app: AppHandle, account_id: i64, chat: String) -> CommandResult<bool> {
     let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
     let Some(anchor) = session.store.oldest_anchor(&chat)? else {
         return Ok(false);
     };

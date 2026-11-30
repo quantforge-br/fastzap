@@ -466,7 +466,10 @@ automatically.
   an error, and the next refresh decides the state. Unreads go into the
   `UnreadRegistry` (chats with unreads, like the WhatsApp Web title) and new
   messages raise notifications through the common pipeline with `tag` = the
-  chat's JID; clicking emits `open_chat`.
+  chat's JID; clicking emits `open_chat`. Store reads and writes, and the chat
+  commands, resolve a merged LID to its phone JID; when the chat open in the UI
+  (`evo_set_open_chat`) is a LID that got merged, the session switches it to
+  the phone JID and emits `chat_merged { from, to }` so the UI follows it.
 - Secrets: the admin key and the instance token live only in the keyring
   (`evolution-admin-key:<id>`, `evolution-instance-token:<id>`). The admin key
   enters only via `evo_instances`/`evo_setup`; no command returns it.

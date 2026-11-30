@@ -115,6 +115,13 @@ pub enum UiEvent {
         account_id: i64,
         chat: String,
     },
+    /// The open LID chat was merged into its phone chat (`to`).
+    ChatMerged {
+        #[ts(type = "number")]
+        account_id: i64,
+        from: String,
+        to: String,
+    },
 }
 
 pub struct Session {
@@ -627,6 +634,7 @@ pub async fn load_archived(app: &AppHandle, session: &Session) {
         return;
     };
     if session.store.set_archived(&chats).unwrap_or(false) {
+        follow_merged_chat(app, session);
         emit(
             app,
             UiEvent::Chats {
@@ -874,11 +882,37 @@ pub fn spawn_refresh(app: &AppHandle, account_id: i64, delay: Option<Duration>) 
     });
 }
 
+/// The open chat was a LID now merged into its phone chat: the UI follows it
+/// there, since the LID chat no longer exists.
+fn follow_merged_chat(app: &AppHandle, session: &Session) {
+    let mut open = session.open_chat.lock().unwrap();
+    let Some(from) = open.clone().filter(|chat| model::is_lid(chat)) else {
+        return;
+    };
+    let Ok(to) = session.store.canonical(&from) else {
+        return;
+    };
+    if to == from {
+        return;
+    }
+    *open = Some(to.clone());
+    drop(open);
+    emit(
+        app,
+        UiEvent::ChatMerged {
+            account_id: session.account_id,
+            from,
+            to,
+        },
+    );
+}
+
 pub fn after_apply(app: &AppHandle, session: &Session, applied: Applied) {
     let account_id = session.account_id;
     if applied.chats.is_empty() {
         return;
     }
+    follow_merged_chat(app, session);
     emit(app, UiEvent::Chats { account_id });
     for chat in &applied.chats {
         emit(

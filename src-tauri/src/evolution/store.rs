@@ -425,7 +425,9 @@ impl ChatStore {
     /// confirmed one (sent, delivered, read) is left alone. Returns whether
     /// it changed.
     pub fn set_status(&self, chat: &str, id: &str, status: Status) -> StoreResult<bool> {
-        let changed = self.conn.lock().unwrap().execute(
+        let conn = self.conn.lock().unwrap();
+        let chat = canonical(&conn, chat)?;
+        let changed = conn.execute(
             "UPDATE messages SET status = ?3 WHERE chat = ?1 AND id = ?2 AND status < ?4",
             params![chat, id, status_rank(status), status_rank(Status::Sent)],
         )?;
@@ -435,6 +437,7 @@ impl ChatStore {
     /// Replace a pending message's local id with the server's.
     pub fn confirm_sent(&self, chat: &str, local: &str, server: &str) -> StoreResult<()> {
         let conn = self.conn.lock().unwrap();
+        let chat = canonical(&conn, chat)?;
         if local != server {
             // The live SendMessage event may already have stored it.
             let exists: bool = conn.query_row(
@@ -463,13 +466,14 @@ impl ChatStore {
 
     pub fn mark_read(&self, chat: &str) -> StoreResult<Vec<String>> {
         let conn = self.conn.lock().unwrap();
-        conn.execute("UPDATE chats SET unread = 0 WHERE jid = ?", [chat])?;
+        let chat = canonical(&conn, chat)?;
+        conn.execute("UPDATE chats SET unread = 0 WHERE jid = ?", [&chat])?;
         // The newest incoming messages are enough for the read receipt.
         let mut stmt = conn.prepare(
             "SELECT id FROM messages WHERE chat = ? AND from_me = 0
              ORDER BY ts DESC, seq DESC LIMIT 20",
         )?;
-        let ids = stmt.query_map([chat], |r| r.get(0))?;
+        let ids = stmt.query_map([&chat], |r| r.get(0))?;
         ids.collect()
     }
 
@@ -614,6 +618,8 @@ impl ChatStore {
         limit: u32,
     ) -> StoreResult<Vec<ChatMessage>> {
         let conn = self.conn.lock().unwrap();
+        let chat = canonical(&conn, chat)?;
+        let chat = chat.as_str();
         let mut stmt = conn.prepare(
             "SELECT * FROM messages WHERE chat = ?1 AND (?2 IS NULL OR
                 (ts, seq) < (SELECT ts, seq FROM messages WHERE seq = ?2))
@@ -642,6 +648,7 @@ impl ChatStore {
 
     pub fn message(&self, chat: &str, id: &str) -> StoreResult<Option<ChatMessage>> {
         let conn = self.conn.lock().unwrap();
+        let chat = canonical(&conn, chat)?;
         conn.query_row(
             "SELECT * FROM messages WHERE chat = ?1 AND id = ?2",
             params![chat, id],
@@ -653,6 +660,7 @@ impl ChatStore {
     /// The proto message (for `/message/downloadmedia`) and cached file.
     pub fn media(&self, chat: &str, id: &str) -> StoreResult<Option<(Value, String)>> {
         let conn = self.conn.lock().unwrap();
+        let chat = canonical(&conn, chat)?;
         conn.query_row(
             "SELECT raw, media_file FROM messages WHERE chat = ?1 AND id = ?2",
             params![chat, id],
@@ -665,7 +673,9 @@ impl ChatStore {
     }
 
     pub fn set_media_file(&self, chat: &str, id: &str, file: &str) -> StoreResult<()> {
-        self.conn.lock().unwrap().execute(
+        let conn = self.conn.lock().unwrap();
+        let chat = canonical(&conn, chat)?;
+        conn.execute(
             "UPDATE messages SET media_file = ?3 WHERE chat = ?1 AND id = ?2",
             params![chat, id, file],
         )?;
@@ -676,6 +686,8 @@ impl ChatStore {
     /// `POST /chat/history-sync`.
     pub fn oldest_anchor(&self, chat: &str) -> StoreResult<Option<Value>> {
         let conn = self.conn.lock().unwrap();
+        let chat = canonical(&conn, chat)?;
+        let chat = chat.as_str();
         conn.query_row(
             "SELECT id, sender, from_me, ts FROM messages WHERE chat = ?
              AND status >= 3 ORDER BY ts ASC, seq ASC LIMIT 1",
@@ -1912,6 +1924,31 @@ CREATE TABLE IF NOT EXISTS meta (
                 ("5531@s.whatsapp.net".to_owned(), "Bia".to_owned(), 0)
             ]
         );
+    }
+
+    #[test]
+    fn a_merged_lid_chat_is_read_and_written_under_the_phone_jid() {
+        let store = ChatStore::in_memory().unwrap();
+        let mut pending = message("L", 10, true, "oi");
+        pending.chat = "77@lid".into();
+        store.apply(&[Change::New(pending)], true, None).unwrap();
+        store
+            .apply(
+                &[Change::Alias {
+                    lid: "77@lid".into(),
+                    pn: CHAT.into(),
+                }],
+                true,
+                None,
+            )
+            .unwrap();
+        // A send still in flight confirms under the LID the UI had open.
+        store.confirm_sent("77@lid", "L", "S").unwrap();
+        let shown = store.messages("77@lid", None, 10).unwrap();
+        assert_eq!(shown.len(), 1);
+        assert_eq!((shown[0].id.as_str(), shown[0].chat.as_str()), ("S", CHAT));
+        assert_eq!(shown[0].status, Status::Sent);
+        assert!(store.message("77@lid", "S").unwrap().is_some());
     }
 
     #[test]

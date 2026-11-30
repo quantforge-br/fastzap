@@ -212,6 +212,11 @@
 
 ### Fixed
 
+- An Evolution Go chat open under a contact's LID no longer turns into an
+  empty chat when the LID is merged into the phone number's chat: the view
+  follows the merge (`chat_merged` event), and sends, receipts, reads and
+  media requests still in flight under the LID reach the phone chat instead
+  of leaving messages pending.
 - Evolution Go contacts writing from several devices (`5511:12@…`,
   `11:12@lid`) keep their contact and push names, map their LID to the phone
   chat, and replies quoting a message we sent from another device show as

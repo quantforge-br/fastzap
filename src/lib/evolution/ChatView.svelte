@@ -117,6 +117,10 @@
       case "open_chat":
         select(e.chat);
         break;
+      case "chat_merged":
+        // The open LID chat now lives under the phone number.
+        if (selected === e.from) select(e.to);
+        break;
     }
   }
 
