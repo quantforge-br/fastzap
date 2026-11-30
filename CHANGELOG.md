@@ -212,6 +212,9 @@
 
 ### Fixed
 
+- An Evolution Go chat opened from a notification no longer pulls the view
+  back to it whenever a contact photo loads, and is not reopened after
+  closing settings, downloads or the grid: the request is consumed once.
 - Sent Evolution Go messages no longer show twice until the chat is reopened:
   live reloads replace a pending bubble once the store renames it to the
   server's id or drops it for the server's echo, and an attachment echoed

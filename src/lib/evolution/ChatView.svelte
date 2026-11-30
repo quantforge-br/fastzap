@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
 
   import { t, uiLocale } from "$lib/i18n/index.svelte";
   import { evolution, events, on, type Account, type ChatSummary, type Connection, type EvolutionEvent, type QrCode } from "$lib/ipc";
@@ -12,7 +12,16 @@
 
   // The native chat of an Evolution Go account, shown in place of a webview.
   // Its layout follows WhatsApp Web.
-  let { account, openRequest = null }: { account: Account; openRequest?: { chat: string } | null } = $props();
+  let {
+    account,
+    openRequest = null,
+    onopened,
+  }: {
+    account: Account;
+    /** A chat to open once (a notification click); `onopened` consumes it. */
+    openRequest?: { chat: string } | null;
+    onopened?: () => void;
+  } = $props();
 
   type Filter = "all" | "unread" | "groups";
   const PREVIEW_ICONS: Partial<Record<ChatSummary["preview_kind"], IconName>> = {
@@ -166,7 +175,14 @@
   }
 
   $effect(() => {
-    if (openRequest) select(openRequest.chat);
+    const chat = openRequest?.chat;
+    if (!chat) return;
+    // `select` reads and writes other state (avatars): only the request is
+    // a dependency.
+    untrack(() => {
+      select(chat);
+      onopened?.();
+    });
   });
 
   onMount(() => {

@@ -333,6 +333,7 @@
         <ChatView
           account={active}
           openRequest={evolutionOpen?.account === active.id ? { chat: evolutionOpen.chat } : null}
+          onopened={() => (evolutionOpen = null)}
         />
       {/key}
     {:else if visible.length === 0}
