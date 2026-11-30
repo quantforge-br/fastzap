@@ -217,6 +217,8 @@
 
 ### Fixed
 
+- The release candidate workflow compares an annotated tag's commit, not the
+  tag object, with the commit being released.
 - "Link again" on an Evolution Go account no longer shows an error when the
   restarted client has no QR code yet; the code arrives over the event stream.
 - Evolution Go chats show a contact's new photo when it changes, and contact
