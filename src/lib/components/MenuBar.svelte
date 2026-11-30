@@ -52,7 +52,7 @@
         { label: "Dark theme", shortcut: "Ctrl+Alt+3", run: backend("theme_dark") },
         "separator",
         { label: "Reset zoom", shortcut: "Ctrl+0", run: backend("zoom_reset") },
-        { label: "Zoom in", shortcut: "Ctrl++", run: backend("zoom_in") },
+        { label: "Zoom in", shortcut: "Ctrl+=", run: backend("zoom_in") },
         { label: "Zoom out", shortcut: "Ctrl+-", run: backend("zoom_out") },
       ],
     },
@@ -83,7 +83,7 @@
     {
       title: "Help",
       items: [
-        { label: "Keyboard shortcuts", shortcut: "Ctrl+?", run: act("show_shortcuts") },
+        { label: "Keyboard shortcuts", shortcut: "Ctrl+/", run: act("show_shortcuts") },
         { label: "Report a problem", run: act("report_problem") },
         { label: "About", run: act("about") },
       ],

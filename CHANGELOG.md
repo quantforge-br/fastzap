@@ -212,6 +212,8 @@
 
 ### Fixed
 
+- The menu shows the Zoom in and Keyboard shortcuts accelerators again
+  (`Ctrl+=` and `Ctrl+/`); the native menu dropped `Ctrl++` and `Ctrl+?`.
 - A WhatsApp Web account in the background can no longer trigger shortcuts
   or read the clipboard through paste as plain text on Windows and macOS:
   `wa_shortcut` only accepts the account shown in the focused window.
