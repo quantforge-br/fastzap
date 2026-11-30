@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- The Ctrl+Arrow word navigation fix also works on an empty editor line and
+  leaves Ctrl+Alt and Ctrl+Meta arrow combinations to the page.
 - WhatsApp Web notifications no longer pile up in the page: a notification
   replaces the previous one with its tag, and only the 100 newest are kept.
 - Pasting plain text into an email or number field in WhatsApp Web inserts

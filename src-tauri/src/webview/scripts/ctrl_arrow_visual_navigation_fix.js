@@ -6,10 +6,13 @@
   window.__zapzapCtrlArrowVisualNavigationFixInstalled = true;
 
   document.addEventListener('keydown', function (e) {
-    if (!e.ctrlKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    if (!e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
-    const el = sel.anchorNode && sel.anchorNode.parentElement;
+    const node = sel.anchorNode;
+    // An empty editor line puts the caret on an element, not a text node.
+    const el = node && (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
     if (!el || !el.closest('[contenteditable="true"]')) return;
 
     e.preventDefault();
