@@ -494,7 +494,9 @@ automatically.
    `--setSettings KEY VALUE` with ZapZap's `group/key` keys, `--wayland`,
    `--hideStart`; all other arguments are links). Before GTK, it sets
    `GDK_BACKEND` from `--wayland`, an already exported `GDK_BACKEND`, or
-   `system.display_backend` (read without repairing the file).
+   `system.display_backend` (read without repairing the file). The value it
+   exports is also kept in `FASTZAP_GDK_BACKEND`, so a restart, which inherits
+   the environment, tells it from the user's and drops it for `auto`.
 2. `tauri-plugin-single-instance` delivers a second launch's arguments to
    `app::lifecycle::on_second_instance`: it applies `--setSettings`, restarts
    with `fastzap://restart`, opens the first valid `whatsapp:`/wa.me link, and

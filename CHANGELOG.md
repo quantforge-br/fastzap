@@ -212,6 +212,9 @@
 
 ### Fixed
 
+- Switching the display backend back to automatic takes effect after the
+  restart FastZap offers: the restarted process no longer inherits the
+  `GDK_BACKEND` value exported for the previous run.
 - The close confirmation and the crash report question show above settings,
   downloads and other dialogs; Escape on the close confirmation no longer
   also closes the panel behind it, and app shortcuts wait while a dialog is

@@ -75,6 +75,16 @@ pub fn gdk_backend(
     }
 }
 
+/// Environment variable holding the `GDK_BACKEND` value FastZap exported, so a
+/// restart, which inherits the environment, can tell it from the user's.
+pub const GDK_BACKEND_MARK: &str = "FASTZAP_GDK_BACKEND";
+
+/// `GDK_BACKEND` as the user set it: the value FastZap exported for an
+/// earlier run, `ours`, does not count.
+pub fn user_gdk_backend<'a>(env: Option<&'a str>, ours: Option<&str>) -> Option<&'a str> {
+    env.filter(|value| ours != Some(*value))
+}
+
 /// Read the stored preferences before Tauri starts, without repairing or
 /// rewriting the file (the settings store does that later).
 pub fn early_settings() -> Settings {
@@ -137,5 +147,16 @@ mod tests {
         );
         assert_eq!(gdk_backend(&none, None, DisplayBackend::Xcb), Some("x11"));
         assert_eq!(gdk_backend(&none, Some(""), DisplayBackend::Auto), None);
+    }
+
+    #[test]
+    fn a_backend_exported_for_a_restart_is_not_the_users() {
+        assert_eq!(user_gdk_backend(Some("x11"), Some("x11")), None);
+        assert_eq!(
+            user_gdk_backend(Some("wayland"), Some("x11")),
+            Some("wayland")
+        );
+        assert_eq!(user_gdk_backend(Some("x11"), None), Some("x11"));
+        assert_eq!(user_gdk_backend(None, Some("x11")), None);
     }
 }

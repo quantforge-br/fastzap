@@ -39,13 +39,33 @@ pub fn run() {
     reporting::session::install_panic_hook();
     let options = app::cli::parse(std::env::args().skip(1));
     #[cfg(target_os = "linux")]
-    if let Some(backend) = app::cli::gdk_backend(
-        &options,
-        std::env::var("GDK_BACKEND").ok().as_deref(),
-        app::cli::early_settings().system.display_backend,
-    ) {
+    {
+        use app::cli::GDK_BACKEND_MARK;
+        let env = std::env::var("GDK_BACKEND").ok();
+        let ours = std::env::var(GDK_BACKEND_MARK).ok();
+        let user = app::cli::user_gdk_backend(env.as_deref(), ours.as_deref());
+        let backend = app::cli::gdk_backend(
+            &options,
+            user,
+            app::cli::early_settings().system.display_backend,
+        );
         // SAFETY: no other thread exists yet; GTK reads this when it starts.
-        unsafe { std::env::set_var("GDK_BACKEND", backend) };
+        unsafe {
+            match backend {
+                Some(backend) => {
+                    std::env::set_var("GDK_BACKEND", backend);
+                    std::env::set_var(GDK_BACKEND_MARK, backend);
+                }
+                None => {
+                    // A restart after switching back to automatic drops the
+                    // value exported for the previous run.
+                    if user.is_none() && env.is_some() {
+                        std::env::remove_var("GDK_BACKEND");
+                    }
+                    std::env::remove_var(GDK_BACKEND_MARK);
+                }
+            }
+        }
     }
     #[cfg(target_os = "linux")]
     if platform::disable_dmabuf_renderer(
