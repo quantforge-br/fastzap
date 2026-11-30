@@ -321,10 +321,16 @@
       onclick={() => openPanel("downloads")}
       >⬇{#if savedBadge}<span class="saved">✓</span>{/if}</button
     >
-    <button class="tool" title={`${t("Grid View")} (Ctrl+G)`} onclick={() => app.action("toggle_grid")}>▦</button>
+    <button
+      class="tool"
+      title={`${t("Grid View")} (Ctrl+G)`}
+      aria-label={t("Grid View")}
+      onclick={() => app.action("toggle_grid")}>▦</button
+    >
     <button
       class="tool"
       title={`${t("Settings")} (Ctrl+P)`}
+      aria-label={t("Settings")}
       onclick={() => {
         settingsPage = DEFAULT_PAGE;
         openPanel("settings");

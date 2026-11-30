@@ -94,10 +94,20 @@
           <span class="status muted">{t(STATUS[item.status])}</span>
           <span class="row-actions">
             {#if !item.live && item.file_exists}
-              <button class="icon" title={t("Show in folder")} onclick={() => downloads.reveal(item.path)}>📂</button>
+              <button
+                class="icon"
+                title={t("Show in folder")}
+                aria-label={t("Show in folder")}
+                onclick={() => downloads.reveal(item.path)}>📂</button
+              >
             {/if}
             {#if openable(item)}
-              <button class="icon" title={t("Delete")} onclick={() => downloads.deleteFile(item.path)}>🗑</button>
+              <button
+                class="icon"
+                title={t("Delete")}
+                aria-label={t("Delete")}
+                onclick={() => downloads.deleteFile(item.path)}>🗑</button
+              >
             {/if}
           </span>
         </li>
@@ -189,7 +199,8 @@
     gap: 4px;
     visibility: hidden;
   }
-  li:hover .row-actions {
+  li:hover .row-actions,
+  li:focus-within .row-actions {
     visibility: visible;
   }
   .icon {

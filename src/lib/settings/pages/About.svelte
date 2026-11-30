@@ -74,18 +74,24 @@
         description={t("Visit the official website")}
       >
         {#snippet control()}
-          <a class="btn primary" href={update?.download_url} target="_blank" rel="noreferrer">↗</a>
+          <a
+            class="btn primary"
+            href={update?.download_url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={t("Visit the official website")}>↗</a
+          >
         {/snippet}
       </Row>
     {/if}
     <Row title={t("Project page")} description={t("Official website, downloads, and documentation.")}>
       {#snippet control()}
-        <a class="btn" href={REPOSITORY} target="_blank" rel="noreferrer">↗</a>
+        <a class="btn" href={REPOSITORY} target="_blank" rel="noreferrer" aria-label={t("Project page")}>↗</a>
       {/snippet}
     </Row>
     <Row title={t("Report a problem")} description={t("Report bugs or suggest improvements on GitHub.")}>
       {#snippet control()}
-        <button class="btn" onclick={() => openReport()}>↗</button>
+        <button class="btn" aria-label={t("Report a problem")} onclick={() => openReport()}>↗</button>
       {/snippet}
     </Row>
   </Section>
@@ -101,7 +107,12 @@
         </dl>
       {/if}
       {#snippet control()}
-        <button class="btn" aria-expanded={showDetails} onclick={() => (showDetails = !showDetails)}>
+        <button
+          class="btn"
+          aria-label={t("Technical details")}
+          aria-expanded={showDetails}
+          onclick={() => (showDetails = !showDetails)}
+        >
           {showDetails ? "▴" : "▾"}
         </button>
       {/snippet}
@@ -110,6 +121,7 @@
       {#snippet control()}
         <button
           class="btn"
+          aria-label={t("License")}
           onclick={() =>
             (notice = t(
               "FastZap is free software licensed under GNU General Public License v3.0 (GPL-3.0-or-later).",
@@ -121,6 +133,7 @@
       {#snippet control()}
         <button
           class="btn"
+          aria-label={t("Credits and contributors")}
           onclick={() =>
             (notice = t("Thanks to everyone who contributes translations, code, testing, and feedback."))}>ⓘ</button
         >
