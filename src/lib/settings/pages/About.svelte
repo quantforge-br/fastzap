@@ -34,10 +34,22 @@
     ].filter(([, v]) => v) as [string, string][];
   }
 
+  const PLATFORMS: Record<string, string> = { windows: "Windows", macos: "macOS" };
+
+  function subtitle(os: string): string {
+    const platform = PLATFORMS[os];
+    return platform ? t("WhatsApp Web for {platform}", { platform }) : t("WhatsApp Web for Linux");
+  }
+
   async function copyInfo() {
     if (!info) return;
     const text = [`FastZap ${info.version}`, ...details(info).slice(1).map(([k, v]) => `${k}: ${v}`)].join("\n");
-    await navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      console.warn("could not copy the system information", e);
+      return;
+    }
     copied = true;
     setTimeout(() => (copied = false), 2000);
   }
@@ -48,8 +60,10 @@
     <img src="/favicon.png" alt="" />
     <div>
       <h2>FastZap</h2>
-      <p class="muted">{t("WhatsApp Web for Linux")}</p>
-      {#if info}<p class="muted">{t("Version {version}", { version: info.version })}</p>{/if}
+      {#if info}
+        <p class="muted">{subtitle(info.os)}</p>
+        <p class="muted">{t("Version {version}", { version: info.version })}</p>
+      {/if}
     </div>
   </div>
 

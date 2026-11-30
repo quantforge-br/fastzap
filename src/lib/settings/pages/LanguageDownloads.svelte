@@ -96,7 +96,7 @@
         title={t("Spell checking is handled by the system")}
         description={t("On this platform the web engine uses the system spell checker and its languages.")}
       />
-    {:else}
+    {:else if spell}
       <SwitchRow
         title={t("Enable spell checker")}
         description={t("Check spelling in the message box with the selected dictionaries.")}

@@ -66,7 +66,7 @@
 
   const p = $derived((store.settings as Settings).performance);
   const set = (performance: Partial<PerformanceSettings>) => patchSettings({ performance });
-  const unsupported = t("Not available with the system web view.");
+  const unsupported = $derived(t("Not available with the system web view."));
 
   const matches = (preset: Partial<PerformanceSettings>) =>
     RENDERING.every((k) => p[k] === (preset[k] ?? DEFAULTS[k]));

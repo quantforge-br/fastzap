@@ -215,6 +215,11 @@
 
 ### Fixed
 
+- Settings pages follow a live language change: the Performance page's
+  "not available" note and the About subtitle, which now names the running
+  platform instead of always Linux. Copying text to the clipboard logs a
+  failure instead of throwing, and the spell checker section waits for its
+  state instead of flashing Hunspell controls on other platforms.
 - The main window logs startup requests that fail instead of leaving
   unhandled rejections, and clears the saved-download badge timer on close.
 - The system language follows gettext's order: the first `LANGUAGE` entry

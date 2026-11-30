@@ -99,7 +99,13 @@
       >
         <input class="command" readonly value={FLATPAK_COMMAND} />
         {#snippet control()}
-          <button class="btn" onclick={() => navigator.clipboard.writeText(FLATPAK_COMMAND)}>
+          <button
+            class="btn"
+            onclick={() =>
+              navigator.clipboard
+                .writeText(FLATPAK_COMMAND)
+                .catch((e) => console.warn("could not copy the command", e))}
+          >
             {t("Copy")}
           </button>
         {/snippet}
