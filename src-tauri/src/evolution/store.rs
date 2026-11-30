@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 
@@ -146,6 +146,17 @@ pub struct ReactionCount {
     #[ts(type = "number")]
     pub count: i64,
     pub mine: bool,
+}
+
+/// Where a page of older messages ends: the oldest message shown. Its own
+/// fields, so a page still loads after that message was renamed or merged.
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[ts(export)]
+pub struct MessageAnchor {
+    #[ts(type = "number")]
+    pub ts: i64,
+    #[ts(type = "number")]
+    pub seq: i64,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -626,19 +637,19 @@ impl ChatStore {
     pub fn messages(
         &self,
         chat: &str,
-        before: Option<i64>,
+        before: Option<MessageAnchor>,
         limit: u32,
     ) -> StoreResult<Vec<ChatMessage>> {
         let conn = self.conn.lock().unwrap();
         let chat = canonical(&conn, chat)?;
         let chat = chat.as_str();
         let mut stmt = conn.prepare(
-            "SELECT * FROM messages WHERE chat = ?1 AND (?2 IS NULL OR
-                (ts, seq) < (SELECT ts, seq FROM messages WHERE seq = ?2))
-             ORDER BY ts DESC, seq DESC LIMIT ?3",
+            "SELECT * FROM messages WHERE chat = ?1 AND (?2 IS NULL OR (ts, seq) < (?2, ?3))
+             ORDER BY ts DESC, seq DESC LIMIT ?4",
         )?;
+        let (ts, seq) = (before.map(|a| a.ts), before.map(|a| a.seq));
         let mut list = stmt
-            .query_map(params![chat, before, limit], row_to_message)?
+            .query_map(params![chat, ts, seq, limit], row_to_message)?
             .collect::<StoreResult<Vec<_>>>()?;
         list.reverse();
         let own_jid = own_chat(&conn)?;
@@ -2180,8 +2191,20 @@ CREATE TABLE IF NOT EXISTS meta (
         assert!(page[0].revoked && page[0].body.is_empty());
         assert!(page[1].edited && page[1].reactions[0].mine);
         assert_eq!(store.chats().unwrap()[0].preview, "edited");
-        let older = store.messages(CHAT, Some(page[0].seq), 10).unwrap();
+        let anchor = MessageAnchor {
+            ts: page[0].ts,
+            seq: page[0].seq,
+        };
+        let older = store.messages(CHAT, Some(anchor), 10).unwrap();
         assert_eq!(older.len(), 3);
+        // The anchor's message going away does not end the history.
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM messages WHERE seq = ?", [page[0].seq])
+            .unwrap();
+        assert_eq!(store.messages(CHAT, Some(anchor), 10).unwrap().len(), 3);
         let anchor = store.oldest_anchor(CHAT).unwrap().unwrap();
         assert_eq!(anchor["ID"], "M0");
         assert_eq!(anchor["IsGroup"], false);

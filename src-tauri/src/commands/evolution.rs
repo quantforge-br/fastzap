@@ -18,7 +18,7 @@ use crate::evolution::client::{
     self, AdminKey, Client, InstanceSummary, InstanceToken, MediaKind, MediaUpload, QrCode, Quote,
 };
 use crate::evolution::model::{Change, Message, MessageKind, QuoteRef, Status, bare_jid};
-use crate::evolution::store::{self, ChatMessage, ChatSummary};
+use crate::evolution::store::{self, ChatMessage, ChatSummary, MessageAnchor};
 use crate::evolution::{self as evo, Connection, Evolution, Session};
 use crate::i18n::tr;
 use crate::secrets::{self, Secret};
@@ -326,7 +326,7 @@ pub fn evo_messages(
     app: AppHandle,
     account_id: i64,
     chat: String,
-    before: Option<i64>,
+    before: Option<MessageAnchor>,
     limit: u32,
 ) -> CommandResult<Vec<ChatMessage>> {
     Ok(session(&app, account_id)?

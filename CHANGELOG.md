@@ -212,6 +212,9 @@
 
 ### Fixed
 
+- Older Evolution Go messages keep loading after the oldest message shown was
+  confirmed under its server id or moved by a LID merge: pages now end at
+  that message's time and order instead of looking it up by row.
 - `whatsapp:` and wa.me links open in the first enabled WhatsApp Web account
   when the active one is an Evolution Go account, instead of waiting forever
   for a page that never loads. Open chat by number opens the chat natively in

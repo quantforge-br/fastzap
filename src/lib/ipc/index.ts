@@ -27,6 +27,7 @@ import type { UiAction } from "./generated/UiAction";
 import type { UpdateInfo } from "./generated/UpdateInfo";
 import type { UnreadSnapshot } from "./generated/UnreadSnapshot";
 import type { ChatMessage } from "./generated/ChatMessage";
+import type { MessageAnchor } from "./generated/MessageAnchor";
 import type { ChatSummary } from "./generated/ChatSummary";
 import type { Connection } from "./generated/Connection";
 import type { EvolutionInfo } from "./generated/EvolutionInfo";
@@ -149,7 +150,7 @@ export const evolution = {
   pairPhone: (accountId: number, phone: string) => invoke<string>("evo_pair_phone", { accountId, phone }),
   logout: (accountId: number) => invoke<void>("evo_logout", { accountId }),
   chats: (accountId: number) => invoke<ChatSummary[]>("evo_chats", { accountId }),
-  messages: (t: Target, before: number | null, limit: number) =>
+  messages: (t: Target, before: MessageAnchor | null, limit: number) =>
     invoke<ChatMessage[]>("evo_messages", { ...t, before, limit }),
   setOpenChat: (accountId: number, chat: string | null) =>
     invoke<void>("evo_set_open_chat", { accountId, chat }),

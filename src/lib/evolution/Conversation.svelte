@@ -200,7 +200,7 @@
   async function loadOlder() {
     if (loadingOlder || exhausted || messages.length === 0) return;
     const from = target;
-    const before = messages[0].seq;
+    const before = { ts: messages[0].ts, seq: messages[0].seq };
     const height = list.scrollHeight;
     loadingOlder = true;
     try {
