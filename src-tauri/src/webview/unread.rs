@@ -6,10 +6,13 @@ use std::sync::Mutex;
 use serde::Serialize;
 use ts_rs::TS;
 
-/// ZapZap reads every digit of the title: `"(12) WhatsApp"` → 12.
+/// The title's first number: `"(12) WhatsApp"` → 12. ZapZap joined every
+/// digit, which turned a digit elsewhere in the title into a huge count.
 pub fn count_from_title(title: &str) -> u32 {
-    let digits: String = title.chars().filter(char::is_ascii_digit).collect();
-    digits.parse().unwrap_or(0)
+    title
+        .split(|c: char| !c.is_ascii_digit())
+        .find(|run| !run.is_empty())
+        .map_or(0, |run| run.parse().unwrap_or(u32::MAX))
 }
 
 #[derive(Debug, Clone, Default, Serialize, TS)]
@@ -61,7 +64,7 @@ impl UnreadRegistry {
 fn snapshot(map: &BTreeMap<i64, u32>) -> UnreadSnapshot {
     UnreadSnapshot {
         per_account: map.clone(),
-        total: map.values().copied().sum(),
+        total: map.values().fold(0u32, |sum, n| sum.saturating_add(*n)),
     }
 }
 
@@ -73,6 +76,8 @@ mod tests {
     fn title_digits_become_the_count() {
         assert_eq!(count_from_title("(12) WhatsApp"), 12);
         assert_eq!(count_from_title("WhatsApp"), 0);
+        assert_eq!(count_from_title("(3) WhatsApp 2"), 3);
+        assert_eq!(count_from_title("(99999999999) WhatsApp"), u32::MAX);
     }
 
     #[test]

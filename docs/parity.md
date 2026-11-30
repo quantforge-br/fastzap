@@ -17,7 +17,7 @@ the equivalent FastZap module, and intentional differences.
 | Settings pages | `features/settings` | `src/lib/settings/` | same order and texts |
 | Floating monitoring panel | `ui/components/floating_monitoring_panel.py` | `app::panel` + `/panel` route (`panel` window) | position and locking only off Wayland, as in ZapZap |
 | Built-in account switcher | `theme_controller.js` (QuickAccounts) | `webview/scripts/quick_accounts.js` | |
-| Unread counter from the title | `web_view.py::_on_title_changed` | `webview/scripts/bridge.js` | |
+| Unread counter from the title | `web_view.py::_on_title_changed` | `webview/scripts/bridge.js` | reads the title's first number, where ZapZap joins every digit |
 | Reload after page process crash | `web_view.py::_on_render_crash` | `webview::manager` (`web-process-terminated`) | Linux; reloads after 1 s, unless the termination was API-requested |
 | Navigation allowlist and popups | `PopupRoutingPage` | `webview::navigation` | |
 | Deep links `whatsapp:` / wa.me | `deeplink.py` | `webview::deeplink` | |

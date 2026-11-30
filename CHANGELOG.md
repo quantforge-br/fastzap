@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- The unread count reads the first number of a WhatsApp Web title instead of
+  joining every digit in it, and the total saturates instead of overflowing.
 - A group key share that carries message context info no longer shows up as
   an unsupported Evolution Go message.
 - Evolution Go media cache files are written to a temporary name and then
