@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
 
   import { t } from "$lib/i18n/index.svelte";
-  import { app, downloads, events, on, type DownloadItem, type Settings } from "$lib/ipc";
+  import { app, downloads, events, on, type DownloadItem } from "$lib/ipc";
   import { store } from "$lib/stores/settings.svelte";
 
   import { elideName } from "./format";
@@ -26,7 +26,11 @@
   const openable = (i: DownloadItem) => i.status === "completed" && i.file_exists;
 
   async function refresh() {
-    items = await downloads.list();
+    try {
+      items = await downloads.list();
+    } catch (e) {
+      console.warn("could not list downloads", e);
+    }
   }
 
   onMount(() => {
@@ -35,9 +39,14 @@
     return () => unlisten.then((f) => f());
   });
 
+  // Settings may still be loading when the view opens.
   async function folder() {
-    const configured = (store.settings as Settings).downloads.download_path;
-    app.openPath(configured || (await app.downloadsDefaultDir()));
+    try {
+      const configured = store.settings?.downloads.download_path;
+      await app.openPath(configured || (await app.downloadsDefaultDir()));
+    } catch (e) {
+      console.warn("could not open the downloads folder", e);
+    }
   }
 
   async function menu(item: DownloadItem, event: MouseEvent) {

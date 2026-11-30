@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- Open downloads folder works while settings are still loading, and the
+  download history no longer throws when listing fails.
 - A permission or download question whose answer fails to reach the backend
   now closes, instead of staying open and holding back every queued question
   after it; a second click no longer answers twice. The permission answer
