@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- Evolution Go media cache files are written to a temporary name and then
+  renamed, so a concurrent save or a crash never leaves a truncated file.
 - Spell checker languages and recent languages lose repeated entries even
   when they are not adjacent, and `spell_set_languages` refuses tags that are
   not dictionary names.

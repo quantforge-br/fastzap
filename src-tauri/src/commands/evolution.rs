@@ -775,9 +775,23 @@ fn cache_bytes(
     let digest = Sha256::digest(format!("{chat}\0{id}"));
     let name = format!("{}.bin", hex::encode(&digest[..16]));
     std::fs::create_dir_all(&session.media_dir)?;
-    std::fs::write(session.media_dir.join(&name), bytes)?;
-    std::fs::write(session.media_dir.join(format!("{name}.type")), mime)?;
+    write_atomic(&session.media_dir.join(&name), bytes)?;
+    write_atomic(
+        &session.media_dir.join(format!("{name}.type")),
+        mime.as_bytes(),
+    )?;
     Ok(name)
+}
+
+/// Readers see the old file or the whole new one, never a partial write,
+/// even when two saves of the same media race.
+fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("{}.tmp", rand::random::<u64>()));
+    let written = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 fn decode_media_data(data_url: &str, fallback_mime: &str) -> CommandResult<(String, Vec<u8>)> {
