@@ -212,6 +212,8 @@
 
 ### Fixed
 
+- `Ctrl++` zooms in on keyboard layouts where `+` needs Shift (US, UK), in
+  the account pages and in FastZap's own interface.
 - The menu shows the Zoom in and Keyboard shortcuts accelerators again
   (`Ctrl+=` and `Ctrl+/`); the native menu dropped `Ctrl++` and `Ctrl+?`.
 - A WhatsApp Web account in the background can no longer trigger shortcuts

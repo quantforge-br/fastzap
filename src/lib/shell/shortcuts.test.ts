@@ -51,6 +51,7 @@ describe("local shortcuts", () => {
     expect(shortcutFor(key("2", { ctrlKey: true, altKey: true }))).toBe("theme_light");
     expect(shortcutFor(key("3", { ctrlKey: true }))).toBe("account_3");
     expect(shortcutFor(key("F11"))).toBe("fullscreen");
+    expect(shortcutFor(key("+", { ctrlKey: true, shiftKey: true }))).toBe("zoom_in");
   });
 
   it("leaves other keys to the focused control", () => {

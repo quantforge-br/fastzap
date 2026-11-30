@@ -17,6 +17,8 @@ export function shortcutFor(event: KeyLike): string | null {
   if (event.shiftKey) {
     if (key === "?") return "show_shortcuts";
     if (key === "I" || key === "i") return "devtools";
+    // `+` needs Shift on many layouts (US, UK).
+    if (key === "+") return "zoom_in";
     return null;
   }
   switch (key.toLowerCase()) {
