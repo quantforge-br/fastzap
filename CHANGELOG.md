@@ -671,6 +671,8 @@
 
 ### Changed
 
+- CI downloads the actionlint 1.7.7 release archive and checks its SHA-256
+  instead of running the project's download script from a mutable tag.
 - `docs/maintenance.md` lists `packaging/arch/install.sh` in the shellcheck
   command, matching CI.
 - The `frontend` CI job runs `pnpm i18n:coverage`, so a source string without
