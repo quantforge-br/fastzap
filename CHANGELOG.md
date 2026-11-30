@@ -215,6 +215,9 @@
 
 ### Fixed
 
+- Answering Always allow or Block to the multiple downloads question also
+  decides the downloads already waiting, which no longer ask again; the
+  question is asked for one download at a time.
 - WhatsApp's own theme option is hidden with a style rule instead of being
   removed from the page under React, which could break WhatsApp's settings
   when they close, and a reinjected theme controller stops the old one's

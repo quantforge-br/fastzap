@@ -146,6 +146,9 @@ impl Inner {
 pub struct Downloads {
     staging: PathBuf,
     inner: Mutex<Inner>,
+    /// One "Multiple downloads" question at a time, so an Always allow or
+    /// Block answer decides the downloads queued behind it.
+    gate: tokio::sync::Mutex<()>,
 }
 
 impl Downloads {
@@ -155,6 +158,7 @@ impl Downloads {
         Self {
             staging,
             inner: Mutex::default(),
+            gate: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -513,20 +517,37 @@ async fn resolve<R: Runtime>(app: AppHandle<R>, seq: u64) {
     let dir = target_dir(&app);
 
     if needs_gate {
-        match prompt(&app, seq, PromptKind::Multiple, &dir).await {
-            DownloadDecision::AllowOnce => {}
-            DownloadDecision::AlwaysAllow => {
-                let _ = effects::change_settings(&app, |s| {
-                    s.downloads.multiple_download_permission = TriState::Allow
-                });
-            }
-            // Block, closing the dialog or Esc block for good, as in ZapZap.
-            _ => {
-                let _ = effects::change_settings(&app, |s| {
-                    s.downloads.multiple_download_permission = TriState::Block
-                });
-                return finish(&app, seq, None, DownloadStatus::Blocked, false);
-            }
+        let _turn = state.downloads.gate.lock().await;
+        // It may have ended while waiting; a missing item must not read as Block.
+        if !state
+            .downloads
+            .inner
+            .lock()
+            .unwrap()
+            .live
+            .contains_key(&seq)
+        {
+            return;
+        }
+        // An earlier question may have settled it meanwhile.
+        match state.settings.get().downloads.multiple_download_permission {
+            TriState::Allow => {}
+            TriState::Block => return finish(&app, seq, None, DownloadStatus::Blocked, false),
+            TriState::Ask => match prompt(&app, seq, PromptKind::Multiple, &dir).await {
+                DownloadDecision::AllowOnce => {}
+                DownloadDecision::AlwaysAllow => {
+                    let _ = effects::change_settings(&app, |s| {
+                        s.downloads.multiple_download_permission = TriState::Allow
+                    });
+                }
+                // Block, closing the dialog or Esc block for good, as in ZapZap.
+                _ => {
+                    let _ = effects::change_settings(&app, |s| {
+                        s.downloads.multiple_download_permission = TriState::Block
+                    });
+                    return finish(&app, seq, None, DownloadStatus::Blocked, false);
+                }
+            },
         }
     }
 

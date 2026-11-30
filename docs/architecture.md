@@ -211,7 +211,9 @@ acceleration policy, smooth scrolling, and strict-proxy WebRTC on WebKitGTK;
 
 `downloads` receives each account's `on_download`. The engine writes the file
 to `cache/download-staging/<seq>/`; only on completion do ZapZap's rules
-apply: the multiple-downloads question (the session's first one always passes),
+apply: the multiple-downloads question (the session's first one always passes;
+one question at a time, and each re-reads the setting an earlier answer may
+have changed),
 then the behavior (`dialog` via the `downloads://prompt` event and the
 `download_answer` command, `automatic`, or `ask_every_time` with the native
 dialog). The file goes to the configured folder with a sanitized name
