@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- The main window logs startup requests that fail instead of leaving
+  unhandled rejections, and clears the saved-download badge timer on close.
 - The system language follows gettext's order: the first `LANGUAGE` entry
   wins over `LC_ALL`, `LC_MESSAGES` and `LANG` (unless the locale is `C`),
   and locale modifiers such as `@latin` are dropped.

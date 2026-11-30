@@ -114,7 +114,11 @@
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
 
   async function refreshDownloads() {
-    downloading = (await downloadsApi.list()).some((i) => i.live);
+    try {
+      downloading = (await downloadsApi.list()).some((i) => i.live);
+    } catch (e) {
+      console.warn("could not list downloads", e);
+    }
   }
 
   function onDownloadSaved() {
@@ -247,15 +251,16 @@
       win.onResized(async () => (maximized = await win.isMaximized())),
     ];
     startSettings();
-    reporting.pending().then((report) => (pendingReport = report));
-    app.updateInfo().then((info) => (update = info));
-    app.desktop().then((d) => (desktop = d));
-    win.isMaximized().then((m) => (maximized = m));
+    const warn = (what: string) => (e: unknown) => console.warn(`could not load ${what}`, e);
+    reporting.pending().then((report) => (pendingReport = report), warn("the pending report"));
+    app.updateInfo().then((info) => (update = info), warn("the update info"));
+    app.desktop().then((d) => (desktop = d), warn("the desktop name"));
+    win.isMaximized().then((m) => (maximized = m), warn("the window state"));
     Promise.all([accountsApi.list(), layoutApi.get(), app.unread()]).then(([a, l, u]) => {
       accounts = a;
       layout = l;
       unread = u;
-    });
+    }, warn("the accounts"));
 
     const observer = new ResizeObserver(reportBounds);
     observer.observe(content);
@@ -263,6 +268,7 @@
     reportBounds();
 
     return () => {
+      clearTimeout(savedTimer);
       observer.disconnect();
       window.removeEventListener("resize", reportBounds);
       unlisten.forEach((p) => p.then((f) => f()));
