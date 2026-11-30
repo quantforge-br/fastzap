@@ -212,6 +212,10 @@
 
 ### Fixed
 
+- The quick access panel's locked position follows its saved place at
+  startup instead of the window's initial corner, and Reset position no
+  longer snaps a hidden panel back to its old place when it shows: both
+  use the position last requested until the window reports it.
 - Switching the display backend back to automatic takes effect after the
   restart FastZap offers: the restarted process no longer inherits the
   `GDK_BACKEND` value exported for the previous run.

@@ -40,6 +40,9 @@ struct Flags {
     /// Wayland does not let clients place windows.
     positioning: bool,
     locked_at: Option<PhysicalPosition<i32>>,
+    /// Position `place` asked for that the window has not reported yet: tao
+    /// queues the move, and a hidden window keeps reporting the old one.
+    requested: Option<PhysicalPosition<i32>>,
     /// Ignore `Moved` events caused by our own placement.
     placing: bool,
     save_generation: u64,
@@ -171,6 +174,7 @@ fn place<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, saved: Optio
     let target = LogicalPosition::new(x, y).to_physical::<i32>(scale);
     {
         let mut flags = controller(app).0.lock().unwrap();
+        flags.requested = Some(target);
         if flags.locked_at.is_some() {
             flags.locked_at = Some(target);
         }
@@ -188,12 +192,20 @@ pub fn apply_options<R: Runtime>(app: &AppHandle<R>) {
     let position = window.outer_position().ok();
     let mut flags = controller(app).0.lock().unwrap();
     let locked = settings.lock_position && flags.positioning;
-    flags.locked_at = if locked { position } else { None };
+    // A placement still in flight is where the panel is going to be.
+    flags.locked_at = if locked {
+        flags.requested.or(position)
+    } else {
+        None
+    };
 }
 
 fn on_moved<R: Runtime>(app: &AppHandle<R>, position: PhysicalPosition<i32>) {
     let Some(window) = panel(app) else { return };
     let mut flags = controller(app).0.lock().unwrap();
+    if flags.requested == Some(position) {
+        flags.requested = None;
+    }
     if flags.placing || !flags.positioning || flags.stopped {
         return;
     }
@@ -239,9 +251,11 @@ fn remember_position<R: Runtime>(app: &AppHandle<R>) {
 }
 
 fn show_panel<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) {
-    let saved = window
-        .outer_position()
-        .ok()
+    let requested = controller(app).0.lock().unwrap().requested;
+    // A hidden window still reports where it was, not where `place` (e.g.
+    // "Reset position") sent it.
+    let saved = requested
+        .or_else(|| window.outer_position().ok())
         .zip(window.scale_factor().ok())
         .map(|(p, s)| p.to_logical::<f64>(s))
         .map(|p| (p.x, p.y));
