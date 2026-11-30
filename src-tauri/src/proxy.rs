@@ -26,11 +26,6 @@ pub fn webview_proxy_url(settings: &ProxySettings) -> Option<Url> {
     Url::parse(&format!("{scheme}://{host}:{}", settings.port)).ok()
 }
 
-/// The webviews cannot authenticate to a proxy; the UI warns when a user is set.
-pub fn credentials_supported() -> bool {
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
