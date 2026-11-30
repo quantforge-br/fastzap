@@ -2,11 +2,10 @@
 //! The calling account is always derived from the webview label, never from arguments.
 
 use tauri::menu::{Menu, MenuEvent, MenuItem};
-use tauri::{AppHandle, Emitter, LogicalPosition, Manager, Webview};
+use tauri::{AppHandle, LogicalPosition, Manager, Webview};
 
 use super::CommandResult;
 use crate::accounts::AccountPatch;
-use crate::app::events::ACCOUNTS_CHANGED;
 use crate::app::{actions, effects, state::AppState, theme};
 use crate::i18n::tr;
 use crate::webview::manager::account_id_from_label;
@@ -284,6 +283,6 @@ pub async fn wa_profile_photo(
             ..Default::default()
         },
     )?;
-    app.emit(ACCOUNTS_CHANGED, state.accounts.list()?)?;
+    effects::emit_accounts(&app)?;
     Ok(())
 }

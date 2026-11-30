@@ -65,6 +65,15 @@ pub struct WebviewManager {
     /// Accounts whose page finished loading, and scripts waiting for it.
     /// One mutex, so a script cannot be queued after its page drained.
     loads: Mutex<PageLoads>,
+    syncing: Mutex<SyncState>,
+}
+
+/// `sync` runs one pass at a time: a call made meanwhile asks the running
+/// pass to go again instead of creating or closing the same webviews.
+#[derive(Default)]
+struct SyncState {
+    running: bool,
+    again: bool,
 }
 
 #[derive(Default)]
@@ -150,6 +159,26 @@ impl WebviewManager {
 
     /// Create webviews for enabled WhatsApp Web accounts and close the others.
     pub fn sync<R: Runtime>(&self, app: &AppHandle<R>) -> anyhow::Result<()> {
+        {
+            let mut syncing = self.syncing.lock().unwrap();
+            if syncing.running {
+                syncing.again = true;
+                return Ok(());
+            }
+            syncing.running = true;
+        }
+        loop {
+            let result = self.sync_once(app);
+            let mut syncing = self.syncing.lock().unwrap();
+            if result.is_err() || !std::mem::take(&mut syncing.again) {
+                syncing.running = false;
+                syncing.again = false;
+                return result;
+            }
+        }
+    }
+
+    fn sync_once<R: Runtime>(&self, app: &AppHandle<R>) -> anyhow::Result<()> {
         let state = app.state::<AppState>();
         let accounts = state.accounts.list()?;
         let wanted: BTreeSet<i64> = accounts

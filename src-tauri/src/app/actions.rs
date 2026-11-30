@@ -218,9 +218,7 @@ fn change_zoom<R: Runtime>(app: &AppHandle<R>, account_id: i64, action: &str) {
         },
     ) {
         state.webviews.set_zoom(app, account_id, updated.zoom);
-        if let Ok(list) = state.accounts.list() {
-            let _ = app.emit(super::events::ACCOUNTS_CHANGED, list);
-        }
+        let _ = super::effects::emit_accounts(app);
     }
 }
 

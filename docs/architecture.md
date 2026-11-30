@@ -50,7 +50,12 @@ Dependency rules:
 
 UI-relevant state changes are emitted as Tauri events with stable names
 (`settings://changed`, `accounts://changed`, `unread://changed`,
-`evolution://event`, `downloads://changed`).
+`evolution://event`, `downloads://changed`). Settings and account snapshots go
+through `app::effects::{emit_settings, emit_accounts}`, which read and emit
+under one lock, so the last event is always the newest state; settings effects
+aim at the newest settings. `WebviewManager::sync` runs one pass at a time and
+repeats it when called meanwhile.
+
 ## Main window and WhatsApp Web accounts
 
 The `main` window is created in `app::window` with a full-screen local webview

@@ -13,7 +13,6 @@ use ts_rs::TS;
 
 use super::CommandResult;
 use crate::accounts::{Account, AccountKind, AccountPatch, EvolutionConfig, NewAccount};
-use crate::app::events::ACCOUNTS_CHANGED;
 use crate::app::{effects, state::AppState};
 use crate::evolution::client::{
     self, AdminKey, Client, InstanceSummary, InstanceToken, MediaKind, MediaUpload, QrCode, Quote,
@@ -180,10 +179,7 @@ pub async fn evo_setup(
     };
     // New credentials or instance: restart the session.
     evo::stop(&app, account.id);
-    let list = state.accounts.list()?;
-    app.emit(ACCOUNTS_CHANGED, &list)?;
-    effects::on_accounts_changed(&app);
-    evo::sync(&app);
+    effects::accounts_changed(&app)?;
     Ok(account)
 }
 

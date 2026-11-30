@@ -1,19 +1,10 @@
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
 use super::CommandResult;
 use crate::accounts::{Account, AccountPatch, NewAccount, user_agent};
 use crate::app::effects;
-use crate::app::events::ACCOUNTS_CHANGED;
 use crate::app::state::AppState;
 use crate::i18n::tr;
-
-fn changed(app: &AppHandle, state: &AppState) -> CommandResult<Vec<Account>> {
-    let list = state.accounts.list()?;
-    app.emit(ACCOUNTS_CHANGED, &list)?;
-    effects::on_accounts_changed(app);
-    crate::evolution::sync(app);
-    Ok(list)
-}
 
 #[tauri::command]
 pub fn accounts_list(state: State<'_, AppState>) -> CommandResult<Vec<Account>> {
@@ -31,7 +22,7 @@ pub async fn accounts_create(
 ) -> CommandResult<Account> {
     let limit = state.settings.get().system.max_accounts;
     let created = state.accounts.create(account, limit)?;
-    changed(&app, &state)?;
+    effects::accounts_changed(&app)?;
     Ok(created)
 }
 
@@ -50,7 +41,7 @@ pub async fn accounts_update(
     if before.zoom != updated.zoom {
         state.webviews.set_zoom(&app, id, updated.zoom);
     }
-    changed(&app, &state)?;
+    effects::accounts_changed(&app)?;
     Ok(updated)
 }
 
@@ -80,7 +71,7 @@ pub async fn accounts_delete(
     }
     let snapshot = state.unread.remove(id);
     effects::on_unread_changed(&app, &snapshot);
-    changed(&app, &state)?;
+    effects::accounts_changed(&app)?;
     Ok(())
 }
 
@@ -91,7 +82,7 @@ pub async fn accounts_reorder(
     ids: Vec<i64>,
 ) -> CommandResult<()> {
     state.accounts.reorder(&ids)?;
-    changed(&app, &state)?;
+    effects::accounts_changed(&app)?;
     Ok(())
 }
 

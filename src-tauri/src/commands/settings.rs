@@ -1,9 +1,8 @@
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, State};
 
 use super::CommandResult;
 use crate::app::effects;
-use crate::app::events::SETTINGS_CHANGED;
 use crate::app::state::AppState;
 use crate::settings::Settings;
 
@@ -20,9 +19,7 @@ pub async fn settings_patch(
     patch: Value,
 ) -> CommandResult<Settings> {
     let changed = state.settings.patch(&patch)?;
-    app.emit(SETTINGS_CHANGED, &changed.new)?;
-    effects::on_settings_changed(&app, &changed.old, &changed.new);
-    Ok(changed.new)
+    Ok(effects::settings_changed(&app, &changed.old))
 }
 
 /// Resolved interface locale (`ll_CC`); `"system"` follows the OS.

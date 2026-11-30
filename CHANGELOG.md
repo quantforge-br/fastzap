@@ -212,6 +212,11 @@
 
 ### Fixed
 
+- Concurrent settings or account changes no longer leave the interface
+  showing an older state or apply an older change's effects last: snapshots
+  are read and sent in order, effects aim at the newest settings, account
+  webviews are synced one pass at a time, and resetting settings keeps the
+  ZapZap import marker in the same write.
 - The quick access panel's locked position follows its saved place at
   startup instead of the window's initial corner, and Reset position no
   longer snaps a hidden panel back to its old place when it shows: both

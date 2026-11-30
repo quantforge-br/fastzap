@@ -1,13 +1,55 @@
 //! Side effects of settings, account and unread changes.
 
+use std::sync::{Mutex, PoisonError};
+
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use super::events::{LAYOUT_CHANGED, SETTINGS_CHANGED, UNREAD_CHANGED};
+use super::events::{ACCOUNTS_CHANGED, LAYOUT_CHANGED, SETTINGS_CHANGED, UNREAD_CHANGED};
 use super::state::AppState;
+use crate::accounts::{Account, AccountError};
 use crate::settings::Settings;
 use crate::webview::manager::page_labels;
 use crate::webview::scripts;
 use crate::webview::unread::UnreadSnapshot;
+
+/// Held while a snapshot is read and emitted. Concurrent changes may finish
+/// in any order, but their snapshots reach the UI in the order they were
+/// read, so the last event always carries the newest state.
+static SNAPSHOTS: Mutex<()> = Mutex::new(());
+
+/// Send the current settings to the UI.
+pub fn emit_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
+    let _order = SNAPSHOTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let settings = app.state::<AppState>().settings.get();
+    let _ = app.emit(SETTINGS_CHANGED, &settings);
+    settings
+}
+
+/// Send the current account list to the UI.
+pub fn emit_accounts<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<Account>, AccountError> {
+    let _order = SNAPSHOTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let list = app.state::<AppState>().accounts.list()?;
+    let _ = app.emit(ACCOUNTS_CHANGED, &list);
+    Ok(list)
+}
+
+/// Notify the UI of a settings change from `old` and apply its effects. The
+/// effects aim at the newest settings, so one that finishes late never brings
+/// back the values of an older change.
+pub fn settings_changed<R: Runtime>(app: &AppHandle<R>, old: &Settings) -> Settings {
+    let new = emit_settings(app);
+    on_settings_changed(app, old, &new);
+    new
+}
+
+/// Notify the UI of an account change and bring webviews and Evolution Go
+/// sessions in line with the stored accounts.
+pub fn accounts_changed(app: &AppHandle) -> Result<Vec<Account>, AccountError> {
+    let list = emit_accounts(app)?;
+    on_accounts_changed(app);
+    crate::evolution::sync(app);
+    Ok(list)
+}
 
 /// Persist a settings change, notify the UI and apply its side effects.
 pub fn change_settings<R: Runtime>(
@@ -15,10 +57,8 @@ pub fn change_settings<R: Runtime>(
     f: impl FnOnce(&mut Settings),
 ) -> Result<Settings, crate::settings::store::StoreError> {
     let state = app.state::<AppState>();
-    let crate::settings::store::Changed { old, new } = state.settings.update(f)?;
-    let _ = app.emit(SETTINGS_CHANGED, &new);
-    on_settings_changed(app, &old, &new);
-    Ok(new)
+    let changed = state.settings.update(f)?;
+    Ok(settings_changed(app, &changed.old))
 }
 
 pub fn on_settings_changed<R: Runtime>(app: &AppHandle<R>, old: &Settings, new: &Settings) {

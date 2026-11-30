@@ -44,14 +44,14 @@ pub fn proxy_password_present(state: State<'_, AppState>) -> bool {
 #[tauri::command]
 pub async fn settings_reset(app: AppHandle) -> CommandResult<()> {
     let state = app.state::<AppState>();
-    let migration = state.settings.get().migration;
-    let defaults = crate::settings::Settings {
-        migration,
-        ..Default::default()
-    };
-    let changed = state.settings.replace(defaults)?;
-    tauri::Emitter::emit(&app, crate::app::events::SETTINGS_CHANGED, &changed.new)?;
-    crate::app::effects::on_settings_changed(&app, &changed.old, &changed.new);
+    // The marker is read in the same write, so a concurrent import is kept.
+    let changed = state.settings.update(|settings| {
+        *settings = crate::settings::Settings {
+            migration: std::mem::take(&mut settings.migration),
+            ..Default::default()
+        };
+    })?;
+    crate::app::effects::settings_changed(&app, &changed.old);
     Ok(())
 }
 
