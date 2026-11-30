@@ -29,6 +29,10 @@
   ];
   const fastzap: [string, string][] = [
     ["Settings", "Ctrl + P"],
+    ["Keyboard shortcuts", "Ctrl + /"],
+    ["New chat", "Ctrl + N"],
+    ["Switch account", "Ctrl + 1 … 9"],
+    ["Paste as plain text", "Ctrl + Shift + V"],
     ["Hide", "Ctrl + W"],
     ["Exit", "Ctrl + Q"],
     ["Fullscreen", "F11"],

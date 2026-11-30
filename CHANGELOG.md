@@ -215,6 +215,9 @@
 
 ### Fixed
 
+- The keyboard shortcuts dialog lists Keyboard shortcuts (`Ctrl+/`), New
+  chat (`Ctrl+N`), account switching (`Ctrl+1`…`9`) and Paste as plain text
+  (`Ctrl+Shift+V`).
 - Settings selects show the stored value after it changes elsewhere (theme
   shortcuts, a reset), even once the user has picked from them.
 - The notification privacy presets and the download dialog's More menu
