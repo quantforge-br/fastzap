@@ -5,7 +5,7 @@
   // User-Agent, saved together with Save.
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { t } from "$lib/i18n/index.svelte";
-  import { accounts as accountsApi, type Account } from "$lib/ipc";
+  import { accounts as accountsApi, errorMessage, type Account } from "$lib/ipc";
 
   import { DEFAULT_ICON, dataUrlToBlob, iconSrc, newIconSvg, parseIcon, photoFromBlob, serializeIcon } from "./icon";
 
@@ -23,6 +23,11 @@
   let discardOpen = $state(false);
   let userAgentNotice = $state(false);
   let syncing = $state(false);
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
+  // The account as the sync started: any newer snapshot carries its result.
+  let syncFrom: Account | null = null;
+  // The page reports a photo through the backend; no answer means none.
+  const SYNC_WAIT_MS = 15_000;
 
   const preview = $derived(iconSrc(serializeIcon(choice)));
   const valid = $derived(name.trim().length > 0);
@@ -32,15 +37,21 @@
       serializeIcon(choice) !== serializeIcon(original),
   );
 
-  accountsApi.userAgentPresets().then((list) => (presets = list));
+  accountsApi
+    .userAgentPresets()
+    .then((list) => (presets = list))
+    .catch(() => {});
+
+  $effect(() => () => clearTimeout(syncTimer));
 
   // A profile photo sync is saved by the backend; pick up the new photo.
   $effect(() => {
     if (!syncing) return;
     const synced = parseIcon(account.icon);
-    if (synced.photo && synced.photo !== choice.photo) {
+    if (synced.photo && (synced.photo !== choice.photo || account !== syncFrom)) {
       choice = { ...choice, photo: synced.photo, usePhoto: true };
       syncing = false;
+      clearTimeout(syncTimer);
       feedback = t("Preview image updated.");
     }
   });
@@ -76,9 +87,21 @@
   }
 
   async function syncPhoto() {
+    syncFrom = account;
     syncing = true;
     feedback = "";
-    await accountsApi.syncPhoto(account.id);
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      syncing = false;
+      feedback = t("No profile photo is available.");
+    }, SYNC_WAIT_MS);
+    try {
+      await accountsApi.syncPhoto(account.id);
+    } catch (e) {
+      clearTimeout(syncTimer);
+      syncing = false;
+      feedback = `${t("Could not sync profile photo")}: ${errorMessage(e)}`;
+    }
   }
 
   async function save() {
@@ -150,9 +173,11 @@
             <button class="btn" onclick={newColors}>{t("Generate new colors for the icon")}</button>
             <button class="btn" onclick={standardIcon}>{t("Restore standard")}</button>
             <button class="btn" onclick={choosePhoto}>{t("Choose photo")}</button>
-            <button class="btn" disabled={!account.enabled || syncing} onclick={syncPhoto}>
-              {t("Sync profile photo")}
-            </button>
+            {#if account.kind === "whatsapp_web"}
+              <button class="btn" disabled={!account.enabled || syncing} onclick={syncPhoto}>
+                {t("Sync profile photo")}
+              </button>
+            {/if}
             <button class="btn" onclick={keepCurrent}>{t("Keep current icon")}</button>
           </div>
           {#if feedback}<span class="muted">{feedback}</span>{/if}

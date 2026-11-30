@@ -215,6 +215,10 @@
 
 ### Fixed
 
+- Sync profile photo in the account dialog no longer stays disabled for good:
+  it re-enables after an unchanged photo, an error, or 15 s without an
+  answer (reporting that no photo is available), and it is hidden for
+  Evolution Go accounts, which have no page to read it from.
 - Open downloads folder works while settings are still loading, and the
   download history no longer throws when listing fails.
 - A permission or download question whose answer fails to reach the backend
