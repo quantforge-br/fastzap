@@ -85,7 +85,11 @@ pub async fn run(
             .max_frame_size(None);
         let connect =
             tokio_tungstenite::connect_async_with_config(url.as_str(), Some(config), false);
-        let reason = match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
+        let connected = tokio::select! {
+            connected = tokio::time::timeout(CONNECT_TIMEOUT, connect) => connected,
+            _ = stop.wait_for(|s| *s) => return,
+        };
+        let reason = match connected {
             Ok(Ok((socket, _))) => {
                 backoff = BACKOFF_MIN;
                 // Registered before `Up`: a renewal asked for once the caller

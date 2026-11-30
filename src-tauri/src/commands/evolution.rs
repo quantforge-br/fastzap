@@ -177,8 +177,9 @@ pub async fn evo_setup(
             account
         }
     };
-    // New credentials or instance: restart the session.
-    evo::stop(&app, account.id);
+    // New credentials or instance: restart the session once the old one
+    // closed its socket, or the server would drop the new one with it.
+    evo::stop(&app, account.id).await;
     effects::accounts_changed(&app)?;
     Ok(account)
 }

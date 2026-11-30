@@ -212,6 +212,10 @@
 
 ### Fixed
 
+- Removing an account waits for its Evolution Go session and its webview to
+  close before deleting their data, and reconfiguring an Evolution Go account
+  waits for the old socket to close, so the server no longer drops the new
+  one with it. A stopping session no longer waits for a pending connection.
 - An Evolution Go store opened while the previous session still writes waits
   up to 5 s for its lock instead of failing, and a version 1 store whose
   upgrade stopped halfway opens again instead of failing on the existing

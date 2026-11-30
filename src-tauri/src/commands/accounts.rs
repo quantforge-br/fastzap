@@ -56,11 +56,10 @@ pub async fn accounts_delete(
         return Err(tr("the default account cannot be removed").into());
     }
     state.accounts.delete(id)?;
-    crate::evolution::stop(&app, id);
-    // Close the webview before deleting its data directory.
-    if let Some(webview) = tauri::Manager::get_webview(&app, &crate::webview::manager::label(id)) {
-        let _ = webview.close();
-    }
+    // The session and the webview release their files before the data
+    // directories go.
+    crate::evolution::stop(&app, id).await;
+    close_webview(&app, id).await;
     let _ = std::fs::remove_dir_all(state.paths.profile_dir(id));
     let _ = std::fs::remove_dir_all(state.paths.evolution_dir(id));
     for key in [
@@ -73,6 +72,23 @@ pub async fn accounts_delete(
     effects::on_unread_changed(&app, &snapshot);
     effects::accounts_changed(&app)?;
     Ok(())
+}
+
+/// Close the account's webview and wait, for a bounded time, until it is gone.
+async fn close_webview(app: &AppHandle, id: i64) {
+    let label = crate::webview::manager::label(id);
+    let Some(webview) = tauri::Manager::get_webview(app, &label) else {
+        return;
+    };
+    let _ = webview.close();
+    for _ in 0..20 {
+        if tauri::Manager::get_webview(app, &label).is_none() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    // The web engine flushes the profile as the view goes away.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
 }
 
 #[tauri::command]

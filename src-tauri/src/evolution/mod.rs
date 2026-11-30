@@ -51,6 +51,8 @@ const JOURNAL_POLL: Duration = Duration::from_secs(30);
 /// Store meta keys tying local data to its source.
 const BIND_SERVER: &str = "bind:server";
 const JOURNAL_PAUSE: Duration = Duration::from_secs(1);
+/// A stopping session closes its socket within the socket's write timeout.
+const STOP_WAIT: Duration = Duration::from_secs(12);
 const JOURNAL_RETRY: Duration = Duration::from_secs(30);
 const JOURNAL_RETRY_MAX: Duration = Duration::from_secs(30 * 60);
 
@@ -142,6 +144,8 @@ pub struct Session {
     contacts_loaded: AtomicBool,
     avatars: Mutex<HashMap<String, (Instant, Option<String>)>>,
     stop: watch::Sender<bool>,
+    /// The session's main task; it ends after the socket closed.
+    task: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     config: (String, String),
 }
 
@@ -275,22 +279,31 @@ fn config_key(account: &Account) -> Option<(String, String)> {
     Some((config.base_url.clone(), config.instance_id.clone()?))
 }
 
-pub fn stop(app: &AppHandle, account_id: i64) {
-    let evolution = app.state::<Evolution>();
-    let _lifecycle = evolution.lifecycle.lock().unwrap();
-    stop_session(app, account_id);
+/// Stop the account's session and wait, for a bounded time, until its socket
+/// closed and its task released the store: the account's data may be
+/// removed, or a new session open the same instance, right after.
+pub async fn stop(app: &AppHandle, account_id: i64) {
+    let task = {
+        let evolution = app.state::<Evolution>();
+        let _lifecycle = evolution.lifecycle.lock().unwrap();
+        stop_session(app, account_id)
+    };
+    if let Some(task) = task
+        && tokio::time::timeout(STOP_WAIT, task).await.is_err()
+    {
+        log::warn!("evolution session {account_id} did not stop in time");
+    }
 }
 
-fn stop_session(app: &AppHandle, account_id: i64) {
+fn stop_session(app: &AppHandle, account_id: i64) -> Option<tauri::async_runtime::JoinHandle<()>> {
     let removed = app
         .state::<Evolution>()
         .sessions
         .lock()
         .unwrap()
-        .remove(&account_id);
-    if let Some(session) = removed {
-        let _ = session.stop.send(true);
-    }
+        .remove(&account_id)?;
+    let _ = removed.stop.send(true);
+    removed.task.lock().unwrap().take()
 }
 
 fn start(app: &AppHandle, account: &Account) {
@@ -357,6 +370,7 @@ fn start(app: &AppHandle, account: &Account) {
         contacts_loaded: AtomicBool::new(false),
         avatars: Mutex::new(HashMap::new()),
         stop: stop_tx,
+        task: Mutex::new(None),
         config: (base, instance_id),
     });
     app.state::<Evolution>()
@@ -372,7 +386,8 @@ fn start(app: &AppHandle, account: &Account) {
         },
     );
     refresh_unread(app, &session);
-    tauri::async_runtime::spawn(run(app.clone(), session, stop_rx));
+    let task = tauri::async_runtime::spawn(run(app.clone(), session.clone(), stop_rx));
+    *session.task.lock().unwrap() = Some(task);
 }
 
 enum Wake {
@@ -385,7 +400,7 @@ async fn run(app: AppHandle, session: Arc<Session>, mut stop: watch::Receiver<bo
     let url = ws::ws_url(session.client.base(), &session.admin, &session.instance_id);
     let (tx, mut rx) = mpsc::unbounded_channel();
     let renew = Arc::new(Notify::new());
-    tauri::async_runtime::spawn(ws::run(
+    let socket = tauri::async_runtime::spawn(ws::run(
         url,
         session.instance_id.clone(),
         tx,
@@ -447,6 +462,9 @@ async fn run(app: AppHandle, session: Arc<Session>, mut stop: watch::Receiver<bo
             Wake::Poll => {}
         }
     }
+    // The socket closes after `stop`; a new session for the instance must
+    // not connect before, or the server drops it with the old one.
+    let _ = socket.await;
 }
 
 async fn on_signal(app: &AppHandle, session: &Session, signal: ws::Signal) {
