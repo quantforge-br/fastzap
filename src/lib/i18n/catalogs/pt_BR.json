@@ -1277,7 +1277,14 @@
   "Session type": "Tipo de sessão",
   "The previous FastZap process did not finish cleanly.": "O processo anterior do FastZap não foi encerrado corretamente.",
   "Unexpected termination": "Encerramento inesperado",
-  "Web view version": "Versão do web view"
+  "Web view version": "Versão do web view",
+  "Only messages that were not sent can be removed.": "Só é possível remover mensagens que não foram enviadas.",
+  "Invalid dictionary language.": "Idioma de dicionário inválido.",
+  "The account is disabled.": "A conta está desativada.",
+  "Evolution Go accounts open the chat without a message.": "Contas Evolution Go abrem a conversa sem mensagem.",
+  "WhatsApp Web for {platform}": "WhatsApp Web para {platform}",
+  "Could not add account": "Não foi possível adicionar a conta",
+  "The account could not be added. Please try again.": "A conta não pôde ser adicionada. Tente novamente."
  },
  "plurals": {
   "{count} crash report": [

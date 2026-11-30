@@ -4,6 +4,8 @@
 
 ### Added
 
+- Brazilian Portuguese translations for the new account, chat, dictionary and
+  About messages.
 - Evolution Go messages that failed to send, or whose send is unknown, can be
   removed from the conversation with their cached media (`evo_discard`);
   failed media sends had no way to leave the chat or free their file.

@@ -6092,6 +6092,34 @@ msgstr "Encerramento inesperado"
 msgid "Web view version"
 msgstr "Versão do web view"
 
+#: src-tauri/src/commands/evolution.rs
+msgid "Only messages that were not sent can be removed."
+msgstr "Só é possível remover mensagens que não foram enviadas."
+
+#: src-tauri/src/commands/spellcheck.rs
+msgid "Invalid dictionary language."
+msgstr "Idioma de dicionário inválido."
+
+#: src-tauri/src/commands/webview.rs
+msgid "The account is disabled."
+msgstr "A conta está desativada."
+
+#: src-tauri/src/commands/webview.rs
+msgid "Evolution Go accounts open the chat without a message."
+msgstr "Contas Evolution Go abrem a conversa sem mensagem."
+
+#: src/lib/settings/pages/About.svelte
+msgid "WhatsApp Web for {platform}"
+msgstr "WhatsApp Web para {platform}"
+
+#: src/lib/settings/pages/Accounts.svelte
+msgid "Could not add account"
+msgstr "Não foi possível adicionar a conta"
+
+#: src/lib/settings/pages/Accounts.svelte
+msgid "The account could not be added. Please try again."
+msgstr "A conta não pôde ser adicionada. Tente novamente."
+
 #~ msgid ""
 #~ "Show only chat avatars at a fixed width. Resizing is unavailable while "
 #~ "enabled."
