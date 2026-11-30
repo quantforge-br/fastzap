@@ -4,7 +4,7 @@
   import { onMount, tick, untrack } from "svelte";
 
   import { t, uiLocale } from "$lib/i18n/index.svelte";
-  import { evolution, type ChatMessage, type ChatSummary } from "$lib/ipc";
+  import { errorMessage, evolution, type ChatMessage, type ChatSummary } from "$lib/ipc";
 
   import Avatar from "./Avatar.svelte";
   import {
@@ -114,10 +114,6 @@
   let composer: HTMLTextAreaElement;
   let typingTimer: ReturnType<typeof setTimeout> | undefined;
   let composing = false;
-
-  function errorMessage(e: unknown): string {
-    return (e as { message?: string })?.message ?? String(e);
-  }
 
   function nearBottom(): boolean {
     return !list || list.scrollHeight - list.scrollTop - list.clientHeight < 120;

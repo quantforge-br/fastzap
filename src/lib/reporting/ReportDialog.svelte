@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
 
   import { t } from "$lib/i18n/index.svelte";
-  import { reporting, type ReportView } from "$lib/ipc";
+  import { errorMessage, reporting, type ReportView } from "$lib/ipc";
 
   import { CATEGORIES, categoryLabel, FREQUENCIES, frequencyLabel, previewText } from "./format";
 
@@ -65,7 +65,7 @@
         );
       }
     } catch (e) {
-      warning = (e as { message?: string })?.message ?? String(e);
+      warning = errorMessage(e);
     } finally {
       busy = false;
     }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { t } from "$lib/i18n/index.svelte";
-  import { spellcheck, type SpellState } from "$lib/ipc";
+  import { errorMessage, spellcheck, type SpellState } from "$lib/ipc";
 
   import { dictionaryLabel, matches, sizeLabel } from "./format";
 
@@ -55,7 +55,7 @@
     available: () => t("Available"),
   };
 
-  const errorText = (e: unknown) => t("Dictionary operation failed: {msg}").replace("{msg}", (e as { message?: string })?.message ?? String(e));
+  const errorText = (e: unknown) => t("Dictionary operation failed: {msg}").replace("{msg}", errorMessage(e));
 
   async function install(tag: string) {
     message = t("Downloading {code}…").replace("{code}", tag);

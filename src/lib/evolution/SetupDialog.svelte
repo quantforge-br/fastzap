@@ -3,7 +3,7 @@
 
   import { newIconSvg } from "$lib/accounts/icon";
   import { t } from "$lib/i18n/index.svelte";
-  import { evolution, type Account, type InstanceSummary } from "$lib/ipc";
+  import { errorMessage, evolution, type Account, type InstanceSummary } from "$lib/ipc";
 
   // Create an Evolution Go account, or point an existing one at another
   // server or instance. The admin key goes straight to the keyring.
@@ -35,10 +35,6 @@
       hasSavedKey = info.has_admin_key;
     }
   });
-
-  function errorMessage(e: unknown): string {
-    return (e as { message?: string })?.message ?? String(e);
-  }
 
   async function loadInstances() {
     failure = "";

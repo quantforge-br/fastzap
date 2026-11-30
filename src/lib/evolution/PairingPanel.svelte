@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
 
   import { t } from "$lib/i18n/index.svelte";
-  import { evolution, type Connection, type QrCode } from "$lib/ipc";
+  import { errorMessage, evolution, type Connection, type QrCode } from "$lib/ipc";
 
   import { connectionText } from "./format";
 
@@ -22,10 +22,6 @@
   // A QR pushed over the WebSocket replaces the fetched one.
   const shown = $derived(qr ?? fetched);
   const unlinked = $derived(connection.state === "logged_out");
-
-  function errorMessage(e: unknown): string {
-    return (e as { message?: string })?.message ?? String(e);
-  }
 
   async function run(task: () => Promise<void>) {
     busy = true;

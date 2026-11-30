@@ -575,6 +575,8 @@
 
 ### Changed
 
+- Svelte components read IPC rejections through the shared `errorMessage`
+  helper in `$lib/ipc` instead of local copies.
 - The upload size cap, file reading and MIME table live in the `upload`
   module, shared by Evolution Go attachments and WhatsApp Web drops.
 - docs/parity.md declares that Windows and macOS notifications are not

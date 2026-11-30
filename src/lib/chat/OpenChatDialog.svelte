@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
 
   import { t, uiLocale } from "$lib/i18n/index.svelte";
-  import { app, type RegionCallingCode } from "$lib/ipc";
+  import { app, errorMessage, type RegionCallingCode } from "$lib/ipc";
 
   import { defaultRegion, MAX_MESSAGE_LENGTH, validateChat, type ChatError } from "./validate";
 
@@ -57,7 +57,7 @@
       await app.openChatByNumber({ country_code: country.code, national_number: number, message }, accountId ?? undefined);
       onclose();
     } catch (e) {
-      failure = (e as { message?: string })?.message ?? String(e);
+      failure = errorMessage(e);
     }
   }
 </script>
