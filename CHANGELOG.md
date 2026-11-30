@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- Evolution Go chats show a contact's new photo when it changes, and contact
+  and group names are loaded again after a failed attempt instead of never.
 - The Ctrl+Arrow word navigation fix also works on an empty editor line and
   leaves Ctrl+Alt and Ctrl+Meta arrow combinations to the page.
 - WhatsApp Web notifications no longer pile up in the page: a notification

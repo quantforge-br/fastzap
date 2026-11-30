@@ -387,7 +387,10 @@ which talks to the backend through the `evo_*` commands and the
 and `Icon.svelte` (Material Icons paths); bubble grouping, day labels, links,
 and sender colors live in `format.ts`. `ChatSummary` carries `preview_status`
 (ticks of our last message) and `own` (self-chat); receipts and the end of each
-send re-emit `Chats` to update the ticks.
+send re-emit `Chats` to update the ticks. A `Picture` event drops the cached
+photo and emits `avatar { jid }`, so `ChatView` fetches a photo it already
+showed again. Contact and group names load once per online session; a failed
+load is retried on the next status check.
 
 - `evolution::client`: REST adapter. `AdminKey` and `InstanceToken` are
   distinct types; non-2xx responses become `EvoError` before opening

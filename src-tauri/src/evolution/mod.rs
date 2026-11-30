@@ -117,6 +117,12 @@ pub enum UiEvent {
         account_id: i64,
         chat: String,
     },
+    /// A contact's or group's photo changed.
+    Avatar {
+        #[ts(type = "number")]
+        account_id: i64,
+        jid: String,
+    },
     /// The open LID chat was merged into its phone chat (`to`).
     ChatMerged {
         #[ts(type = "number")]
@@ -563,8 +569,12 @@ async fn refresh_status(app: &AppHandle, session: &Session) -> Option<client::Co
             let connection = connection_for(status, linked, &session.connection());
             let online = connection == Connection::Online;
             set_connection(app, session, connection);
-            if online && !session.contacts_loaded.swap(true, Ordering::SeqCst) {
-                load_contacts(app, session).await;
+            if online
+                && !session.contacts_loaded.swap(true, Ordering::SeqCst)
+                && !load_contacts(app, session).await
+            {
+                // Try again on the next status check.
+                session.contacts_loaded.store(false, Ordering::SeqCst);
             }
         }
         Err(e) => set_connection(app, session, Connection::Offline { reason: reason(e) }),
@@ -628,16 +638,22 @@ pub async fn restart_client(app: &AppHandle, session: &Session) -> Result<(), Ev
 }
 
 /// Contact names and group subjects (read-only).
-pub async fn load_contacts(app: &AppHandle, session: &Session) {
-    if let Ok(contacts) = session.client.contacts(&session.token).await {
-        let pairs: Vec<_> = contacts.into_iter().map(|c| (c.jid, c.name)).collect();
+/// Load contact and group names; false when either request failed.
+pub async fn load_contacts(app: &AppHandle, session: &Session) -> bool {
+    let contacts = session.client.contacts(&session.token).await;
+    if let Ok(contacts) = &contacts {
+        let pairs: Vec<_> = contacts
+            .iter()
+            .map(|c| (c.jid.clone(), c.name.clone()))
+            .collect();
         let _ = session.store.set_contacts(&pairs);
     }
-    if let Ok(groups) = session.client.groups(&session.token).await {
+    let groups = session.client.groups(&session.token).await;
+    if let Ok(groups) = &groups {
         let pairs: Vec<_> = groups
-            .into_iter()
+            .iter()
             .filter(|g| !g.name.is_empty())
-            .map(|g| (g.jid, g.name))
+            .map(|g| (g.jid.clone(), g.name.clone()))
             .collect();
         let _ = session.store.set_chat_names(&pairs);
     }
@@ -647,6 +663,7 @@ pub async fn load_contacts(app: &AppHandle, session: &Session) {
             account_id: session.account_id,
         },
     );
+    contacts.is_ok() && groups.is_ok()
 }
 
 /// Archived chats (read-only); the list is left as is when the server
@@ -897,6 +914,7 @@ fn handle(app: &AppHandle, session: &Session, payload: &serde_json::Value, live:
         }
         Event::Picture { jid } => {
             session.avatars.lock().unwrap().remove(&jid);
+            emit(app, UiEvent::Avatar { account_id, jid });
         }
         Event::Presence { .. } | Event::Other => {}
     }
