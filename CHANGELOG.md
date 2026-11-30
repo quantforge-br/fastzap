@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- The integrated account selector opens below its button when the interface
+  scale is not 100 %, and ignores a malformed button position.
 - The keyboard shortcuts dialog lists Keyboard shortcuts (`Ctrl+/`), New
   chat (`Ctrl+N`), account switching (`Ctrl+1`…`9`) and Paste as plain text
   (`Ctrl+Shift+V`).

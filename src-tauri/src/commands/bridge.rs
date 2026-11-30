@@ -8,7 +8,7 @@ use super::CommandResult;
 use crate::accounts::AccountPatch;
 use crate::app::{actions, effects, state::AppState, theme};
 use crate::i18n::tr;
-use crate::webview::manager::account_id_from_label;
+use crate::webview::manager::{account_id_from_label, interface_scale};
 use crate::webview::{scripts, unread};
 
 fn caller(webview: &Webview) -> CommandResult<i64> {
@@ -112,7 +112,17 @@ pub fn wa_theme_event(
 
 #[cfg(test)]
 mod tests {
-    use super::{remote_action_allowed, shortcut_refusal};
+    use super::{below_button, remote_action_allowed, shortcut_refusal};
+
+    #[test]
+    fn the_account_selector_opens_below_its_button_at_the_page_zoom() {
+        assert_eq!(
+            below_button([10.0, 20.0, 30.0, 40.0], 1.5),
+            Some((15.0, 90.0))
+        );
+        assert_eq!(below_button([f64::NAN, 0.0, 0.0, 0.0], 1.0), None);
+        assert_eq!(below_button([0.0, f64::INFINITY, 0.0, 0.0], 1.0), None);
+    }
 
     #[test]
     fn only_the_shown_focused_account_sends_shortcuts() {
@@ -186,18 +196,18 @@ pub fn wa_open_account_selector(
 ) -> CommandResult<()> {
     let id = caller(&webview)?;
     let state = app.state::<AppState>();
-    if !state
-        .settings
-        .get()
-        .appearance
-        .integrated_account_selector_enabled
-    {
+    let settings = state.settings.get();
+    if !settings.appearance.integrated_account_selector_enabled {
         return Ok(());
     }
     let Some(origin) = state.webviews.placed_rect(id) else {
         return Ok(());
     };
-    let zoom = state.accounts.get(id).map(|a| a.zoom).unwrap_or(1.0);
+    // CSS pixels of the page, as zoomed by `WebviewManager`.
+    let zoom = state.accounts.get(id).map(|a| a.zoom).unwrap_or(1.0) * interface_scale(&settings);
+    let Some((dx, dy)) = below_button(rect, zoom) else {
+        return Ok(());
+    };
     let unread = state.unread.snapshot();
     let menu = Menu::new(&app)?;
     let mut others = 0;
@@ -226,12 +236,18 @@ pub fn wa_open_account_selector(
             None::<&str>,
         )?)?;
     }
-    let [x, y, _w, h] = rect;
-    webview.window().popup_menu_at(
-        &menu,
-        LogicalPosition::new(origin.x + x * zoom, origin.y + (y + h) * zoom),
-    )?;
+    webview
+        .window()
+        .popup_menu_at(&menu, LogicalPosition::new(origin.x + dx, origin.y + dy))?;
     Ok(())
+}
+
+/// Where the selector opens inside the page, in logical pixels: below the
+/// button at `rect` (CSS pixels at `zoom`). `None` for a malformed rect.
+fn below_button(rect: [f64; 4], zoom: f64) -> Option<(f64, f64)> {
+    let [x, y, _w, h] = rect;
+    let point = (x * zoom, (y + h) * zoom);
+    (point.0.is_finite() && point.1.is_finite()).then_some(point)
 }
 
 /// Activate the account picked in the integrated selector.
