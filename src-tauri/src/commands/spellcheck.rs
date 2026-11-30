@@ -18,6 +18,9 @@ pub fn spell_state(app: AppHandle) -> SpellState {
 /// Apply the language picker: store the selection and update the recents.
 #[tauri::command]
 pub fn spell_set_languages(app: AppHandle, languages: Vec<String>) -> CommandResult<()> {
+    if !languages.iter().all(|tag| store::safe_tag(tag)) {
+        return Err(tr("Invalid dictionary language.").into());
+    }
     let previous = spellcheck::state(&app).languages;
     effects::change_settings(&app, |s| {
         let sp = &mut s.spellcheck;

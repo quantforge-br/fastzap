@@ -67,8 +67,9 @@ impl Settings {
         let s = &mut self.system;
         s.max_accounts = s.max_accounts.max(1);
         let sp = &mut self.spellcheck;
-        sp.languages.dedup();
+        dedup_in_order(&mut sp.languages);
         sp.languages.truncate(MAX_SPELLCHECK_LANGUAGES);
+        dedup_in_order(&mut sp.recent_languages);
         sp.recent_languages
             .truncate(MAX_RECENT_SPELLCHECK_LANGUAGES);
         self.downloads.recent.truncate(crate::downloads::MAX_RECENT);
@@ -522,6 +523,12 @@ pub struct MigrationState {
     pub zapzap_attempts: u32,
 }
 
+/// Drop repeated entries, keeping the first of each.
+fn dedup_in_order(list: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    list.retain(|item| seen.insert(item.clone()));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -564,5 +571,10 @@ mod tests {
         assert_eq!(s.appearance.scale, 1);
         assert_eq!(s.appearance.grid_cols, 6);
         assert_eq!(s.spellcheck.languages.len(), MAX_SPELLCHECK_LANGUAGES);
+        s.spellcheck.languages = ["en", "pt", "en"].map(String::from).to_vec();
+        s.spellcheck.recent_languages = ["de", "fr", "de"].map(String::from).to_vec();
+        s.normalize();
+        assert_eq!(s.spellcheck.languages, ["en", "pt"]);
+        assert_eq!(s.spellcheck.recent_languages, ["de", "fr"]);
     }
 }

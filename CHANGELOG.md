@@ -215,6 +215,9 @@
 
 ### Fixed
 
+- Spell checker languages and recent languages lose repeated entries even
+  when they are not adjacent, and `spell_set_languages` refuses tags that are
+  not dictionary names.
 - Answering Always allow or Block to the multiple downloads question also
   decides the downloads already waiting, which no longer ask again; the
   question is asked for one download at a time.
