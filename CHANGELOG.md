@@ -212,6 +212,9 @@
 
 ### Fixed
 
+- An Evolution Go message over the 64 KiB limit keeps its draft and reply
+  and shows the error, instead of clearing the composer before the backend
+  refused it.
 - Switching Evolution Go chats quickly no longer shows the previous chat's
   messages or leaves the scroll button stuck: a live reload no longer races
   the new chat's first page, late replies for another chat are dropped,

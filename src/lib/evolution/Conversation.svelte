@@ -44,6 +44,7 @@
   } = $props();
 
   const PAGE = 50;
+  const MAX_TEXT_BYTES = 65_536;
   const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
   const EMOJIS = (
     "😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 😉 😍 🥰 😘 😋 😜 🤪 😎 🤩 🥳 😏 😒 😞 😔 😢 😭 😤 😠 😡 🤯 😳 🥺 😱 🤔 🤭 🤫 🙄 😴 🤤 " +
@@ -261,6 +262,11 @@
     }
     const text = draft.trim();
     if (!text) return;
+    // The backend's limit, checked before the draft is cleared.
+    if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES) {
+      failure = t("The message is empty or too long.");
+      return;
+    }
     failure = "";
     emojiPicker = false;
     stopTyping();
