@@ -694,17 +694,25 @@ pub fn audio_info(raw: &Value) -> Option<AudioInfo> {
 }
 
 /// The media of a stored message proto as `/message/downloadmedia` takes
-/// it (`{"imageMessage": …}`), when the server can fetch it: whatsmeow needs
-/// a direct path, which media WhatsApp serves from a static URL (its own
-/// announcements) lacks.
+/// it (`{"imageMessage": …}`), when the server can fetch it. Most media has
+/// a `directPath`; view-once and older messages can carry only the CDN `URL`.
+/// Static WhatsApp announcements expose neither field and stay unavailable.
 pub fn media_message(raw: &Value) -> Option<Value> {
     let content = content(unwrap(raw));
-    let media = content
-        .media
-        .filter(|m| !str_at(m, "directPath").is_empty())?;
+    let media = content.media.filter(|m| {
+        !str_at(m, "directPath").is_empty()
+            || !str_at(m, "URL").is_empty()
+            || !str_at(m, "url").is_empty()
+    })?;
     let mut message = serde_json::Map::new();
     message.insert(content.kind.media_field()?.to_owned(), media.clone());
     Some(Value::Object(message))
+}
+
+/// MIME type carried by a stored media message, used when an older cache is
+/// missing its sidecar type file or a server returns bare base64.
+pub fn media_mime(raw: &Value) -> &str {
+    content(unwrap(raw)).mime()
 }
 
 struct Envelope<'a> {
@@ -1161,6 +1169,37 @@ mod tests {
         assert_eq!(m.body, "pic");
         assert_eq!(m.raw["imageMessage"]["mediaKey"], "a2V5");
         assert!(m.raw["imageMessage"].get("JPEGThumbnail").is_none());
+    }
+
+    #[test]
+    fn media_with_only_a_url_can_be_downloaded() {
+        let image = json!({
+            "URL": "https://mmg.whatsapp.net/image",
+            "mimetype": "image/jpeg",
+            "mediaKey": "a2V5"
+        });
+        let m = new_message(json!({"imageMessage": image}));
+        assert_eq!(media_message(&m.raw), Some(json!({"imageMessage": image})));
+        assert_eq!(media_mime(&m.raw), "image/jpeg");
+
+        let image = json!({
+            "url": "https://mmg.whatsapp.net/image",
+            "mimetype": "image/jpeg",
+            "mediaKey": "a2V5"
+        });
+        let m = new_message(json!({"imageMessage": image}));
+        assert_eq!(media_message(&m.raw), Some(json!({"imageMessage": image})));
+    }
+
+    #[test]
+    fn static_media_without_a_download_url_stays_unavailable() {
+        let video = json!({
+            "staticURL": "https://static.whatsapp.net/downloadable?id=1",
+            "mimetype": "video/mp4",
+            "mediaKey": "a2V5"
+        });
+        let m = new_message(json!({"videoMessage": video}));
+        assert_eq!(media_message(&m.raw), None);
     }
 
     fn new_message(message: Value) -> Message {

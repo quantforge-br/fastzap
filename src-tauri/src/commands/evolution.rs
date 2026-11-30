@@ -669,16 +669,49 @@ fn cache_bytes(
     Ok(name)
 }
 
+fn decode_media_data(data_url: &str, fallback_mime: &str) -> CommandResult<(String, Vec<u8>)> {
+    let trimmed = data_url.trim();
+    let (mime, data) = match trimmed.strip_prefix("data:") {
+        Some(value) => {
+            let (header, data) = value
+                .split_once(',')
+                .ok_or_else(|| tr("This media is no longer available."))?;
+            let mime = header
+                .split(';')
+                .next()
+                .filter(|mime| !mime.is_empty())
+                .unwrap_or(fallback_mime)
+                .to_owned();
+            (mime, data)
+        }
+        // Evolution Go returns a data URL, but older servers and compatible
+        // deployments may return the base64 payload alone.
+        None => (fallback_mime.to_owned(), trimmed),
+    };
+    let compact: String = data.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&compact)
+        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(&compact))?;
+    Ok((mime, bytes))
+}
+
 /// The message's media as `(mime, bytes)`, downloading it once.
 async fn media_bytes(session: &Session, chat: &str, id: &str) -> CommandResult<(String, Vec<u8>)> {
     let Some((raw, file)) = session.store.media(chat, id)? else {
         return Err(tr("message not found").into());
     };
+    let stored_mime = evo::model::media_mime(&raw)
+        .trim()
+        .split(';')
+        .next()
+        .filter(|mime| !mime.is_empty())
+        .unwrap_or("application/octet-stream")
+        .to_owned();
     if !file.is_empty() && !file.contains(['/', '\\']) {
         let path = session.media_dir.join(&file);
         if let Ok(bytes) = tokio::fs::read(&path).await {
             let mime = std::fs::read_to_string(session.media_dir.join(format!("{file}.type")))
-                .unwrap_or_else(|_| "application/octet-stream".into());
+                .unwrap_or_else(|_| stored_mime.clone());
             return Ok((mime, bytes));
         }
     }
@@ -692,17 +725,7 @@ async fn media_bytes(session: &Session, chat: &str, id: &str) -> CommandResult<(
         .client
         .download_media(&session.token, &message)
         .await?;
-    let (header, data) = data_url
-        .split_once(',')
-        .ok_or_else(|| tr("This media is no longer available."))?;
-    let mime = header
-        .trim_start_matches("data:")
-        .split(';')
-        .next()
-        .filter(|m| !m.is_empty())
-        .unwrap_or("application/octet-stream")
-        .to_owned();
-    let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
+    let (mime, bytes) = decode_media_data(&data_url, &stored_mime)?;
     if let Ok(name) = cache_bytes(session, chat, id, &bytes, &mime) {
         let _ = session.store.set_media_file(chat, id, &name);
     }
@@ -830,5 +853,18 @@ mod tests {
             media_kind(mime_for(Path::new("a.xyz"))).0,
             MediaKind::Document
         );
+    }
+
+    #[test]
+    fn media_data_accepts_data_urls_and_bare_base64() {
+        let (mime, bytes) =
+            decode_media_data("data:image/jpeg;base64, aGk=\n", "image/png").unwrap();
+        assert_eq!((mime, bytes), ("image/jpeg".to_owned(), b"hi".to_vec()));
+
+        let (mime, bytes) = decode_media_data("aGk=", "image/png").unwrap();
+        assert_eq!((mime, bytes), ("image/png".to_owned(), b"hi".to_vec()));
+
+        let (mime, bytes) = decode_media_data("aGk", "image/png").unwrap();
+        assert_eq!((mime, bytes), ("image/png".to_owned(), b"hi".to_vec()));
     }
 }

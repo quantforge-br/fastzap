@@ -400,9 +400,9 @@ automatically.
   `ptvMessage`, video. An album's opening message (`albumMessage`) is not
   stored: the photos arrive as their own messages, and a reply to the album
   quotes it as photo or video. Downloads send the server only the media proto
-  (`{"imageMessage": …}`) and only when there is a `directPath`; media that
-  WhatsApp serves only via `staticURL` (official-account ads) the server does
-  not download.
+  (`{"imageMessage": …}`) when there is a `directPath` or a downloadable
+  `URL`; media that WhatsApp serves only via `staticURL` (official-account ads)
+  the server does not download.
 - `evolution::store`: per-account SQLite at `<data>/evolution/<id>/chats.db`
   (chats, messages keyed by `(chat, id)`, reactions, contacts, meta). Delivery
   status only advances (a late send failure does not demote an already confirmed

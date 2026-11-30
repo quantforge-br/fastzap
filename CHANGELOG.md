@@ -258,6 +258,13 @@
 - Evolution Go media downloads (document click and the message menu's
   Download) follow the download settings and appear in the download history,
   instead of always opening a save dialog outside of it.
+- Evolution Go images with a URL but no direct path can be opened and saved;
+  bare-base64 media responses and caches missing their MIME sidecar are also
+  decoded with the message MIME, and loaded images open in a lightbox with a
+  Download action.
+- Evolution Go image and video bubbles fit the media, as in WhatsApp Web,
+  instead of stretching beside it; captions, quotes and sender names wrap at
+  the media width, and tiny or extreme images are cropped to a thumbnail.
 - WhatsApp Web downloads are no longer lost or deleted after an account's
   webview is recreated, when the engine reports the same completion twice.
 - Download history rows show the saved file name, including the ` (N)`

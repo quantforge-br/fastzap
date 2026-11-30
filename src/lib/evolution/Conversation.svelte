@@ -66,6 +66,7 @@
   let chatMenu = $state(false);
   let emojiPicker = $state(false);
   let media = $state<Record<string, string>>({});
+  let lightbox = $state<ChatMessage | null>(null);
   let failure = $state("");
   let requestedOlder = $state(false);
   let atBottom = $state(true);
@@ -126,6 +127,7 @@
     draft = "";
     attachments = [];
     dragging = false;
+    lightbox = null;
     failure = "";
     requestedOlder = false;
     menu = null;
@@ -336,6 +338,16 @@
     }
   }
 
+  async function downloadMedia(m: ChatMessage) {
+    failure = "";
+    try {
+      await evolution.saveMedia(target, m.id);
+      lightbox = null;
+    } catch (e) {
+      failure = errorMessage(e);
+    }
+  }
+
   function toggleMenu(id: string, kind: "actions" | "react") {
     menu = menu?.id === id && menu.kind === kind ? null : { id, kind };
   }
@@ -363,6 +375,13 @@
     if (menu && !target.closest?.(".menu, .more, .react")) menu = null;
     if (chatMenu && !target.closest?.(".chat-menu")) chatMenu = false;
     if (emojiPicker && !target.closest?.(".picker, .emoji-btn")) emojiPicker = false;
+  }
+
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape" && lightbox) {
+      e.preventDefault();
+      lightbox = null;
+    }
   }
 
   function openLink(e: MouseEvent, url: string) {
@@ -436,7 +455,7 @@
   const KIND_ICONS: Partial<Record<ChatMessage["kind"], IconName>> = { location: "location", contact: "person", poll: "poll" };
 </script>
 
-<svelte:window onclick={onWindowClick} />
+<svelte:window onclick={onWindowClick} onkeydown={onWindowKeydown} />
 
 {#snippet meta(m: ChatMessage)}
   <span class="meta">
@@ -517,17 +536,21 @@
             {:else}
               {#if m.kind === "image" || m.kind === "sticker"}
                 {#if media[m.id]}
-                  <img src={media[m.id]} alt={kindLabel(m.kind, t)} />
+                  <button class="frame image-button" aria-label={kindLabel(m.kind, t)} onclick={() => (lightbox = m)}>
+                    <img src={media[m.id]} alt={kindLabel(m.kind, t)} />
+                  </button>
                 {:else}
-                  <div class="placeholder" use:autoload={m}>
+                  <button class="placeholder" use:autoload={m} onclick={() => loadMedia(m)} aria-label={kindLabel(m.kind, t)}>
                     <Icon name={m.kind === "sticker" ? "emoji" : "photo"} size={40} />
                     {#if mediaErrors[m.id]}<span class="media-error">{mediaErrors[m.id]}</span>{/if}
-                  </div>
+                  </button>
                 {/if}
               {:else if m.kind === "video"}
                 {#if media[m.id]}
-                  <!-- svelte-ignore a11y_media_has_caption -->
-                  <video controls src={media[m.id]}></video>
+                  <div class="frame">
+                    <!-- svelte-ignore a11y_media_has_caption -->
+                    <video controls src={media[m.id]}></video>
+                  </div>
                 {:else}
                   <button class="placeholder" onclick={() => loadMedia(m)} aria-label={kindLabel(m.kind, t)}>
                     <span class="play"><Icon name="play" size={32} /></span>
@@ -703,6 +726,18 @@
     </footer>
   </div>
 </section>
+
+{#if lightbox && media[lightbox.id]}
+  <div class="lightbox" role="dialog" aria-modal="true" aria-label={kindLabel(lightbox.kind, t)} tabindex="-1">
+    <button class="lightbox-close" title={t("Close")} aria-label={t("Close")} onclick={(e) => (e.stopPropagation(), (lightbox = null))}>
+      <Icon name="close" size={28} />
+    </button>
+    <img src={media[lightbox.id]} alt={kindLabel(lightbox.kind, t)} />
+    <button class="lightbox-download" title={t("Download")} aria-label={t("Download")} onclick={(e) => (e.stopPropagation(), downloadMedia(lightbox!))}>
+      <Icon name="download" size={24} />
+    </button>
+  </div>
+{/if}
 
 <style>
   .conversation {
@@ -1037,12 +1072,47 @@
   .overlay .tick.read {
     color: var(--wa-tick-read);
   }
+  /* Text beside media wraps at the media's width, as in WhatsApp Web,
+     instead of widening the bubble past it. */
+  .bubble.visual > :is(.sender, .quote, .text, .buttons) {
+    box-sizing: border-box;
+    width: 0;
+    min-width: 100%;
+  }
+  .bubble.visual > .text {
+    padding: 4px 5px 2px;
+  }
+  /* The media has fixed bounds: a percentage max-width is ignored while the
+     bubble measures its content, which stretched the bubble to its own
+     max-width beside the media. The frame clips it, centered, in a narrower
+     bubble. */
+  .frame {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    max-width: 100%;
+    overflow: hidden;
+    border-radius: 6px;
+  }
   .bubble img,
   .bubble video {
     display: block;
-    max-width: min(330px, 100%);
+    max-width: 330px;
     max-height: 330px;
-    border-radius: 6px;
+  }
+  /* Tiny or extreme images are cropped to a usable thumbnail, as in
+     WhatsApp Web; the lightbox shows them whole. */
+  .bubble:not(.sticker) .image-button img {
+    min-width: 240px;
+    min-height: 100px;
+    object-fit: cover;
+  }
+  .image-button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: zoom-in;
   }
   .bubble.sticker img {
     max-width: 160px;
@@ -1075,6 +1145,45 @@
   .media-error {
     font-size: 12px;
     text-align: center;
+  }
+  .lightbox {
+    position: fixed;
+    z-index: 20;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 48px;
+    background: rgb(0 0 0 / 82%);
+  }
+  .lightbox > img {
+    max-width: min(100%, 1200px);
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 4px;
+    box-shadow: 0 8px 36px rgb(0 0 0 / 45%);
+  }
+  .lightbox-close,
+  .lightbox-download {
+    position: absolute;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 55%);
+    color: #fff;
+    cursor: pointer;
+  }
+  .lightbox-close {
+    top: 16px;
+    right: 16px;
+  }
+  .lightbox-download {
+    right: 16px;
+    bottom: 16px;
   }
   .doc {
     display: flex;

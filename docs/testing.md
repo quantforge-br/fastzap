@@ -76,7 +76,8 @@ Child webviews, focus, tray, notifications, and the composer cannot be verified
 in automated tests. Before releasing, run `pnpm tauri dev` and check: two
 isolated WhatsApp Web accounts, unread counter, notification click, tray,
 second instance with `xdg-open "whatsapp://send?phone=..."`, downloads
-(WhatsApp Web and Evolution Go chat document in the history, also after
+(WhatsApp Web and Evolution Go chat document and image in the history, with
+the image opening in the lightbox and saving from its Download action, also after
 disabling and re-enabling the WhatsApp Web account and after blocking a download
 in the multiple-downloads prompt and resetting the permission), page reloaded
 after `kill -9` on the account's `WebKitWebProcess`, theme, and grid (cards for
