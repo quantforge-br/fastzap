@@ -215,6 +215,10 @@
 
 ### Fixed
 
+- A permission or download question whose answer fails to reach the backend
+  now closes, instead of staying open and holding back every queued question
+  after it; a second click no longer answers twice. The permission answer
+  goes through a `permissions` wrapper in `$lib/ipc`.
 - Advanced customizations show the backend's error text instead of
   `[object Object]`, report failures to save, reload, toggle or open files
   instead of failing silently, keep the scope when saving it fails, and no

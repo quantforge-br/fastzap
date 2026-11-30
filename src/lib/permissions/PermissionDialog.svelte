@@ -1,10 +1,8 @@
 <script lang="ts">
   // ZapZap's permission question; "No" is the default and is not remembered.
-  import { invoke } from "@tauri-apps/api/core";
-
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { t } from "$lib/i18n/index.svelte";
-  import type { PermissionPrompt } from "$lib/ipc";
+  import { permissions, type PermissionPrompt } from "$lib/ipc";
 
   let { prompt, ondone }: { prompt: PermissionPrompt; ondone: () => void } = $props();
 
@@ -18,9 +16,20 @@
     mouse_lock: "mouse lock",
   };
 
+  let answered = false;
+
+  // The queue moves on even when the answer fails, so one broken prompt does
+  // not hide the next ones.
   async function answer(allow: boolean) {
-    await invoke("permission_answer", { id: prompt.id, allow });
-    ondone();
+    if (answered) return;
+    answered = true;
+    try {
+      await permissions.answer(prompt.id, allow);
+    } catch (e) {
+      console.warn("permission answer failed", e);
+    } finally {
+      ondone();
+    }
   }
 </script>
 

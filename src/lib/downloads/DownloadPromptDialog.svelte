@@ -6,9 +6,20 @@
   let { prompt, ondone }: { prompt: DownloadPrompt; ondone: () => void } = $props();
   let moreOpen = $state(false);
 
+  let answered = false;
+
+  // The queue moves on even when the answer fails, so one broken prompt does
+  // not hide the next ones.
   async function answer(decision: DownloadDecision) {
-    await downloads.answer(prompt.id, decision);
-    ondone();
+    if (answered) return;
+    answered = true;
+    try {
+      await downloads.answer(prompt.id, decision);
+    } catch (e) {
+      console.warn("download answer failed", e);
+    } finally {
+      ondone();
+    }
   }
 </script>
 

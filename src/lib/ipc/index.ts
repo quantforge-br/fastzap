@@ -115,6 +115,10 @@ export const downloads = {
   reveal: (path: string) => invoke<void>("download_reveal", { path }),
 };
 
+export const permissions = {
+  answer: (id: number, allow: boolean) => invoke<void>("permission_answer", { id, allow }),
+};
+
 export const spellcheck = {
   state: () => invoke<SpellState>("spell_state"),
   setLanguages: (languages: string[]) => invoke<void>("spell_set_languages", { languages }),
