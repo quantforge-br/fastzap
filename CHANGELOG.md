@@ -215,6 +215,10 @@
 
 ### Fixed
 
+- WhatsApp's own theme option is hidden with a style rule instead of being
+  removed from the page under React, which could break WhatsApp's settings
+  when they close, and a reinjected theme controller stops the old one's
+  observers.
 - Userstyles keep their WhatsApp blocks when a comment or string holds a
   brace (`content: "}"`) or the at-rule is written in another case
   (`@-MOZ-DOCUMENT`), instead of being cut short or rejected.

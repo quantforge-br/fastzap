@@ -495,6 +495,12 @@
         },
 
         boot() {
+            // A reinjection must not leave the old instance observing.
+            const previous = window._zapZapWAWebThemeController;
+            if (previous && previous !== this) {
+                previous._stopThemeContextObserver();
+                previous._stopSettingsObserver();
+            }
             window._zapZapWAWebThemeController = this;
 
             if (!this._initialize()) {
@@ -689,36 +695,17 @@
                 return;
             }
 
-            const removeItem = () => {
-                const item = document.querySelector(selector);
-                if (item) {
-                    item.remove();
-                }
-            };
-
-            removeItem();
-
-            if (this.settingsObserver) {
-                this.settingsObserver.disconnect();
+            // Hidden with CSS: React owns the node, and removing it breaks
+            // its own removal when WhatsApp's settings close.
+            const id = "zapzap-hide-theme-option";
+            let style = document.getElementById(id);
+            if (!style) {
+                style = document.createElement("style");
+                style.id = id;
+                (document.head || document.documentElement).appendChild(style);
             }
-
-            let scheduled = false;
-            this.settingsObserver = new MutationObserver(() => {
-                if (scheduled) {
-                    return;
-                }
-
-                scheduled = true;
-                requestAnimationFrame(() => {
-                    scheduled = false;
-                    removeItem();
-                });
-            });
-
-            this.settingsObserver.observe(document.body, {
-                childList: true,
-                subtree: true,
-            });
+            style.textContent = `${selector} { display: none !important; }`;
+            this._stopSettingsObserver();
         },
 
         _observeThemeContext() {
