@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-evo-discard"
+description = "Enables the evo_discard command without any pre-configured scope."
+commands.allow = ["evo_discard"]
+
+[[permission]]
+identifier = "deny-evo-discard"
+description = "Denies the evo_discard command without any pre-configured scope."
+commands.deny = ["evo_discard"]

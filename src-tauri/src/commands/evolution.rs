@@ -556,6 +556,32 @@ pub async fn evo_retry(
     finish_send(&app, &session, &chat, &id, result)
 }
 
+/// Remove a message whose send failed or was never confirmed, with its cached
+/// media. A copy the server did send comes back with its echo.
+#[tauri::command]
+pub fn evo_discard(app: AppHandle, account_id: i64, chat: String, id: String) -> CommandResult<()> {
+    let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
+    let Some(media) = session.store.discard(&chat, &id)? else {
+        return Err(tr("Only messages that were not sent can be removed.").into());
+    };
+    if !media.is_empty() {
+        let _ = std::fs::remove_file(session.media_dir.join(&media));
+        let _ = std::fs::remove_file(session.media_dir.join(format!("{media}.type")));
+    }
+    let account_id = session.account_id;
+    let _ = app.emit(
+        evo::EVOLUTION_EVENT,
+        evo::UiEvent::Messages {
+            account_id,
+            chat: chat.clone(),
+        },
+    );
+    let _ = app.emit(evo::EVOLUTION_EVENT, evo::UiEvent::Chats { account_id });
+    Ok(())
+}
+
 fn media_kind(mime: &str) -> (MediaKind, MessageKind) {
     match mime.split('/').next() {
         Some("image") if mime != "image/svg+xml" && mime != "image/gif" => {

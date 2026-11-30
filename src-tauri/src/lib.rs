@@ -268,6 +268,7 @@ pub fn run() {
             evocmd::evo_typing,
             evocmd::evo_send_text,
             evocmd::evo_retry,
+            evocmd::evo_discard,
             evocmd::evo_send_file,
             evocmd::evo_react,
             evocmd::evo_edit,

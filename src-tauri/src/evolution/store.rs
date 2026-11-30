@@ -487,6 +487,41 @@ impl ChatStore {
         Ok(())
     }
 
+    /// Remove our own message whose send failed or was never confirmed.
+    /// Returns its media cache file (empty without one), or `None` when there
+    /// is no such message.
+    pub fn discard(&self, chat: &str, id: &str) -> StoreResult<Option<String>> {
+        let mut conn = self.conn.lock().unwrap();
+        let chat = canonical(&conn, chat)?;
+        let tx = conn.transaction()?;
+        let media: Option<String> = tx
+            .query_row(
+                "SELECT media_file FROM messages
+                 WHERE chat = ?1 AND id = ?2 AND from_me = 1 AND status IN (?3, ?4)",
+                params![
+                    chat,
+                    id,
+                    status_rank(Status::Failed),
+                    status_rank(Status::Unknown)
+                ],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if media.is_some() {
+            tx.execute(
+                "DELETE FROM messages WHERE chat = ?1 AND id = ?2",
+                params![chat, id],
+            )?;
+            tx.execute(
+                "DELETE FROM reactions WHERE chat = ?1 AND target = ?2",
+                params![chat, id],
+            )?;
+            refresh_preview(&tx, &chat)?;
+        }
+        tx.commit()?;
+        Ok(media)
+    }
+
     pub fn mark_read(&self, chat: &str) -> StoreResult<Vec<String>> {
         let conn = self.conn.lock().unwrap();
         let chat = canonical(&conn, chat)?;
@@ -1979,6 +2014,38 @@ CREATE TABLE IF NOT EXISTS meta (
             .collect();
         assert_eq!(ids, ["S"]);
         assert_eq!(store.media(CHAT, "S").unwrap().unwrap().1, "abc.bin");
+    }
+
+    #[test]
+    fn only_unsent_messages_of_ours_are_discarded() {
+        let store = ChatStore::in_memory().unwrap();
+        store
+            .apply(
+                &[
+                    Change::New(message("in", 9, false, "oi")),
+                    Change::New(message("L", 10, true, "foto")),
+                ],
+                true,
+                None,
+            )
+            .unwrap();
+        store.set_media_file(CHAT, "L", "abc.bin").unwrap();
+        // Still pending, then received: neither is ours to drop.
+        assert_eq!(store.discard(CHAT, "L").unwrap(), None);
+        assert_eq!(store.discard(CHAT, "in").unwrap(), None);
+        store.set_status(CHAT, "L", Status::Failed).unwrap();
+        assert_eq!(
+            store.discard(CHAT, "L").unwrap().as_deref(),
+            Some("abc.bin")
+        );
+        let ids: Vec<_> = store
+            .messages(CHAT, None, 10)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids, ["in"]);
+        assert_eq!(store.chats().unwrap()[0].preview, "oi");
     }
 
     #[test]

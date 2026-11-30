@@ -4,6 +4,9 @@
 
 ### Added
 
+- Evolution Go messages that failed to send, or whose send is unknown, can be
+  removed from the conversation with their cached media (`evo_discard`);
+  failed media sends had no way to leave the chat or free their file.
 - The Brazilian Portuguese catalog is complete: every interface string used
   by the Svelte frontend and by the native Rust surfaces has a translation,
   the fuzzy and empty entries inherited from ZapZap are fixed, and strings

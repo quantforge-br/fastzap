@@ -684,6 +684,11 @@
                   {m.status === "unknown" ? t("Send again (it may already have been sent)") : t("Send again")}
                 </button>
               {/if}
+              {#if m.from_me && (m.status === "failed" || m.status === "unknown")}
+                <button role="menuitem" class="danger" onclick={() => act(() => evolution.discard(target, m.id))}>
+                  {t("Remove")}
+                </button>
+              {/if}
               {#if canChange(m)}
                 <button role="menuitem" class="danger" onclick={() => act(() => evolution.remove(target, m.id))}>
                   {t("Delete for everyone")}

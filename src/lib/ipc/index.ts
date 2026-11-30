@@ -161,6 +161,7 @@ export const evolution = {
   sendFile: (t: Target, caption: string, quote: string | null, path: string | null) =>
     invoke<boolean>("evo_send_file", { ...t, caption, quote, path }),
   retry: (t: Target, id: string) => invoke<void>("evo_retry", { ...t, id }),
+  discard: (t: Target, id: string) => invoke<void>("evo_discard", { ...t, id }),
   react: (t: Target, id: string, emoji: string) => invoke<void>("evo_react", { ...t, id, emoji }),
   edit: (t: Target, id: string, text: string) => invoke<void>("evo_edit", { ...t, id, text }),
   remove: (t: Target, id: string) => invoke<void>("evo_delete", { ...t, id }),
