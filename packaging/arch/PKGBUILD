@@ -34,8 +34,10 @@ package() {
   if [[ ${entry[0]} != "$pkgdir/usr/share/applications/fastzap.desktop" ]]; then
     mv "${entry[0]}" "$pkgdir/usr/share/applications/fastzap.desktop"
   fi
-  if [[ -d $pkgdir/usr/share/icons/hicolor/256x256@2 ]]; then
-    mv "$pkgdir/usr/share/icons/hicolor/256x256@2" "$pkgdir/usr/share/icons/hicolor/256x256"
+  # A 256x256 icon of its own wins; 256x256@2 is a valid hicolor folder too.
+  local hicolor="$pkgdir/usr/share/icons/hicolor"
+  if [[ -d $hicolor/256x256@2 && ! -e $hicolor/256x256 ]]; then
+    mv "$hicolor/256x256@2" "$hicolor/256x256"
   fi
   install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

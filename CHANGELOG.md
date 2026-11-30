@@ -217,6 +217,8 @@
 
 ### Fixed
 
+- The Arch package keeps an existing 256x256 icon folder instead of failing
+  to move `256x256@2` onto it.
 - The desktop entries no longer repeat the application name in `Keywords`,
   which `desktop-file-validate` warned about.
 - The release candidate workflow compares an annotated tag's commit, not the
