@@ -4715,7 +4715,7 @@ msgid "Ctrl+N"
 msgstr "Ctrl+N"
 
 #: zapzap/ui/components/main_window.py:177
-msgid "By number phone"
+msgid "By phone number"
 msgstr "לפי מספר טלפון"
 
 #: zapzap/ui/components/main_window.py:178

@@ -4796,7 +4796,7 @@ msgid "Ctrl+N"
 msgstr "Ctrl+N"
 
 #: zapzap/ui/components/main_window.py:177
-msgid "By number phone"
+msgid "By phone number"
 msgstr "Usando número de teléfono"
 
 #: zapzap/ui/components/main_window.py:178

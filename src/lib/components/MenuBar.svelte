@@ -62,7 +62,7 @@
         { label: "Reload", shortcut: "F5", run: backend("reload") },
         "separator",
         { label: "New chat", shortcut: "Ctrl+N", run: backend("new_chat") },
-        { label: "By number phone", shortcut: "Ctrl+M", run: act("open_chat_by_number") },
+        { label: "By phone number", shortcut: "Ctrl+M", run: act("open_chat_by_number") },
       ],
     },
     {
@@ -76,7 +76,7 @@
             shortcut: i < 9 ? `Ctrl+${i + 1}` : undefined,
             run: () => accountsApi.activate(a.id),
           })),
-        "separator" as const,
+        ...(accounts.some((a) => a.enabled) ? ["separator" as const] : []),
         { label: "New account", shortcut: "Ctrl+U", run: act("add_account") },
       ],
     },

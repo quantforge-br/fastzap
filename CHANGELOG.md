@@ -215,6 +215,8 @@
 
 ### Fixed
 
+- The Users menu no longer starts with a separator when no account is
+  enabled, and the Chat menu reads "By phone number" in every catalog.
 - Customization messages fill their `{}` placeholders in order, so an account
   or file name containing `{}` or `$&` is shown as it is.
 - Settings pages follow a live language change: the Performance page's
