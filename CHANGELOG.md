@@ -217,6 +217,8 @@
 
 ### Fixed
 
+- The desktop entries no longer repeat the application name in `Keywords`,
+  which `desktop-file-validate` warned about.
 - The release candidate workflow compares an annotated tag's commit, not the
   tag object, with the commit being released.
 - "Link again" on an Evolution Go account no longer shows an error when the
