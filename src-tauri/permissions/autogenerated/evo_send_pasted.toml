@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-evo-send-pasted"
+description = "Enables the evo_send_pasted command without any pre-configured scope."
+commands.allow = ["evo_send_pasted"]
+
+[[permission]]
+identifier = "deny-evo-send-pasted"
+description = "Denies the evo_send_pasted command without any pre-configured scope."
+commands.deny = ["evo_send_pasted"]

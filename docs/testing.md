@@ -103,7 +103,7 @@ For Evolution Go, first use the read-only probe of the
 `evolutiongo-integration` skill. Real pairing and sending only with an
 authorized test account and recipient.
 
-### Drag-and-drop attachments
+### Dropped and pasted attachments
 
 - WhatsApp Web: drop files from the file manager onto the conversation; check
   that the drop zone shows while dragging and goes away when the drag leaves
@@ -113,12 +113,20 @@ authorized test account and recipient.
 - Evolution Go: drag several files over the conversation; check the highlight,
   names, and individual removal. Dropping does not send: Send confirms, with an
   optional caption. Repeating the same path does not duplicate the attachment.
+- Evolution Go: copy an image (screenshot tool, "Copy image" in a browser) and
+  press `Ctrl+V` in the composer; check the thumbnail and name in the queue,
+  removal, sending with and without a caption and as a reply, and several
+  pastes in a row. Copied text, including a spreadsheet range, still pastes as
+  text. Pasting while editing a message, offline, or during a send attaches
+  nothing; pasting into the chat search does not attach.
 - Dropping onto the chat list, settings, or outside the conversation does not
   attach; offline, editing, and in-progress sending also accept no new
   attachments.
 - Check interface scale and HiDPI, leaving the drag without dropping, folders,
   missing file, empty file, and the 100 MB limit. Rust tests in
-  `upload::tests` cover the read limits.
+  `upload::tests` cover the read limits, `commands::evolution::tests` the
+  decoding and naming of pasted files, and `paste.test.ts` which pastes
+  attach.
 - With a mock server, force a failure on the first of several files: the
   following ones stay pending and the attempted one is not automatically
   retried. Switch/close the conversation during sending: the next files do not

@@ -515,6 +515,16 @@ load is retried on the next status check.
   out in sequence, with the same caption and reply; a failure stops the batch and
   does not requeue the attempted file, since the server may have received it.
   Leaving the conversation stops the next sends, not the upload already started.
+- Pasted attachments: a `paste` event inside the conversation whose clipboard
+  carries files and no plain text (`paste.ts::pastedFiles`; a copied
+  spreadsheet range comes with text and a picture, and stays text) joins the
+  same queue, under the same conditions as a drop. The page only has the bytes,
+  so the entry keeps the `File` (images show an object-URL thumbnail) and Send
+  passes it in base64 to `evo_send_pasted`, which checks the 100 MB limit
+  before and after decoding, reduces the reported name to a plain file name,
+  and shares `send_upload` with `evo_send_file`. The media type follows the
+  name's extension; `paste.ts::pastedName` gives a nameless image the one of
+  its MIME type.
 
 ## Startup and shutdown
 

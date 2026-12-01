@@ -20,6 +20,7 @@
     statusIcon,
   } from "./format";
   import Icon, { type IconName } from "./Icon.svelte";
+  import { fileBase64, MAX_UPLOAD_BYTES, pastedFiles, pastedName } from "./paste";
   import VoiceMessage from "./VoiceMessage.svelte";
   import { nextAudio } from "./voice";
 
@@ -73,9 +74,22 @@
   let atBottom = $state(true);
   let conversation: HTMLElement;
   let dragging = $state(false);
-  let attachments = $state<string[]>([]);
+  /** A dropped file is sent from its `path`, a pasted one from memory. */
+  type Attachment = { id: string; name: string; path?: string; file?: File; preview?: string };
+  // Replaced as a whole by `setAttachments`, which frees the previews it drops.
+  let attachments = $state.raw<Attachment[]>([]);
+  let pasted = 0;
   let sendingFiles = $state(false);
   let disposed = false;
+
+  function setAttachments(next: Attachment[]) {
+    for (const old of attachments) {
+      if (old.preview && !next.includes(old)) URL.revokeObjectURL(old.preview);
+    }
+    attachments = next;
+  }
+
+  const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
 
   onMount(() => {
     const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
@@ -90,7 +104,9 @@
       const accepted = online && !editing && !sendingFiles && !!hit && conversation.contains(hit);
       dragging = accepted && payload.type !== "drop";
       if (accepted && payload.type === "drop") {
-        attachments = [...new Set([...attachments, ...payload.paths])];
+        const queued = new Set(attachments.map((a) => a.path));
+        const paths = [...new Set(payload.paths)].filter((path) => !queued.has(path));
+        setAttachments([...attachments, ...paths.map((path) => ({ id: path, name: fileName(path), path }))]);
         composer?.focus();
       }
     });
@@ -105,6 +121,7 @@
     window.addEventListener("focus", readOnReturn);
     return () => {
       disposed = true;
+      setAttachments([]);
       document.removeEventListener("visibilitychange", readOnReturn);
       window.removeEventListener("focus", readOnReturn);
       unlisten.then((stop) => stop()).catch(() => {});
@@ -137,7 +154,7 @@
       replyTo = null;
       editing = null;
       draft = "";
-      attachments = [];
+      setAttachments([]);
       dragging = false;
       lightbox = null;
       failure = "";
@@ -303,11 +320,12 @@
     failure = "";
     stopTyping();
     try {
-      for (const path of files) {
+      for (const item of files) {
         if (disposed || to !== target || !online) break;
         // An attempted upload may have reached the server: never queue it again.
-        attachments = attachments.filter((file) => file !== path);
-        await evolution.sendFile(to, caption, quote, path);
+        setAttachments(attachments.filter((queued) => queued !== item));
+        if (item.file) await evolution.sendPasted(to, caption, quote, item.name, await fileBase64(item.file));
+        else if (item.path) await evolution.sendFile(to, caption, quote, item.path);
       }
       if (!disposed && to === target && attachments.length === 0) {
         draft = "";
@@ -337,6 +355,27 @@
     } finally {
       sendingFiles = false;
     }
+  }
+
+  // Ctrl+V of a copied image or file queues it like a drop, as WhatsApp Web
+  // previews it: Send confirms, with the draft as the caption.
+  function onPaste(e: ClipboardEvent) {
+    const files = pastedFiles(e.clipboardData);
+    if (!files.length) return;
+    e.preventDefault();
+    if (!online || editing || sendingFiles) return;
+    const fits = files.filter((file) => file.size <= MAX_UPLOAD_BYTES);
+    if (fits.length < files.length) failure = t("The file is larger than 100 MB.");
+    setAttachments([
+      ...attachments,
+      ...fits.map((file) => ({
+        id: `pasted:${++pasted}`,
+        name: pastedName(file.name, file.type),
+        file,
+        preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined,
+      })),
+    ]);
+    composer?.focus();
   }
 
   function insertEmoji(emoji: string) {
@@ -402,7 +441,7 @@
 
   function startEdit(m: ChatMessage) {
     if (sendingFiles) return;
-    attachments = [];
+    setAttachments([]);
     menu = null;
     replyTo = null;
     editing = m;
@@ -509,7 +548,7 @@
   </span>
 {/snippet}
 
-<section class="conversation" bind:this={conversation}>
+<section class="conversation" bind:this={conversation} onpaste={onPaste}>
   {#if dragging}
     <div class="drop-zone" role="status">{t("Drop files to attach")}</div>
   {/if}
@@ -714,11 +753,12 @@
       <div class="bar">
         {#if attachments.length}
           <ul class="attachments" aria-label={t("Attachments")}>
-            {#each attachments as path (path)}
+            {#each attachments as item (item.id)}
               <li>
-                <span>{path.split(/[\\/]/).pop()}</span>
-                <button class="icon" aria-label={t("Remove attachment: {name}", { name: path.split(/[\\/]/).pop() ?? path })}
-                  disabled={sendingFiles} onclick={() => (attachments = attachments.filter((file) => file !== path))}>
+                {#if item.preview}<img src={item.preview} alt="" />{/if}
+                <span>{item.name}</span>
+                <button class="icon" aria-label={t("Remove attachment: {name}", { name: item.name })}
+                  disabled={sendingFiles} onclick={() => setAttachments(attachments.filter((queued) => queued !== item))}>
                   <Icon name="close" />
                 </button>
               </li>
@@ -824,6 +864,17 @@
     border: 1px solid var(--wa-border);
     border-radius: 8px;
     padding-left: 12px;
+  }
+  .attachments li:has(img) {
+    padding-left: 4px;
+  }
+  .attachments img {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    margin: 4px 8px 4px 0;
+    border-radius: 6px;
+    object-fit: cover;
   }
   .attachments span {
     overflow: hidden;
