@@ -300,7 +300,12 @@ impl ChatStore {
         if (1..8).contains(&version) {
             strip_devices(&conn)?;
         }
-        conn.pragma_update(None, "user_version", 8)?;
+        // Version 8 stores kept what a broadcast list delivered as a chat of
+        // its own, named by the list's number.
+        if (1..9).contains(&version) {
+            merge_broadcast_lists(&conn)?;
+        }
+        conn.pragma_update(None, "user_version", 9)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -1329,6 +1334,61 @@ fn strip_devices(conn: &Connection) -> StoreResult<()> {
     tx.commit()
 }
 
+/// Move what each broadcast list delivered to the chat with its sender and
+/// drop the list chats, in one transaction with the version bump. A list's
+/// unread count follows its newest message.
+fn merge_broadcast_lists(conn: &Connection) -> StoreResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    let senders = tx
+        .prepare(
+            "SELECT chat, sender, MAX(ts) FROM messages
+             WHERE chat LIKE '%@broadcast' AND from_me = 0
+             GROUP BY chat, sender ORDER BY chat, MAX(ts) DESC",
+        )?
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?
+        .collect::<StoreResult<Vec<_>>>()?;
+    let mut newest_of = BTreeSet::new();
+    for (list, sender, ts) in senders {
+        let chat = canonical(&tx, &sender)?;
+        if !(is_phone(&chat) || is_lid(&chat)) {
+            continue;
+        }
+        tx.execute(
+            "UPDATE OR IGNORE reactions SET chat = ?3 WHERE chat = ?1 AND target IN
+                (SELECT id FROM messages WHERE chat = ?1 AND from_me = 0 AND sender = ?2)",
+            params![list, sender, chat],
+        )?;
+        tx.execute(
+            "UPDATE OR IGNORE messages SET chat = ?3
+             WHERE chat = ?1 AND from_me = 0 AND sender = ?2",
+            params![list, sender, chat],
+        )?;
+        let newest = newest_of.insert(list.clone());
+        tx.execute(
+            "INSERT INTO chats (jid, ts, unread)
+             VALUES (?2, ?3, COALESCE((SELECT unread FROM chats WHERE jid = ?1 AND ?4), 0))
+             ON CONFLICT (jid) DO UPDATE SET
+                ts = MAX(chats.ts, excluded.ts),
+                unread = chats.unread + excluded.unread",
+            params![list, chat, ts, newest],
+        )?;
+        refresh_preview(&tx, &chat)?;
+    }
+    tx.execute_batch(
+        "DELETE FROM reactions WHERE chat LIKE '%@broadcast';
+         DELETE FROM messages WHERE chat LIKE '%@broadcast';
+         DELETE FROM chats WHERE jid LIKE '%@broadcast';",
+    )?;
+    tx.pragma_update(None, "user_version", 9)?;
+    tx.commit()
+}
+
 /// Merge each LID chat holding our own messages whose copies sit in exactly
 /// one phone chat into that chat.
 fn merge_echoed_lids(conn: &Connection) -> StoreResult<()> {
@@ -1943,6 +2003,71 @@ CREATE TABLE IF NOT EXISTS meta (
     }
 
     #[test]
+    fn version_8_stores_move_broadcast_lists_to_their_senders() {
+        const LIST: &str = "1792318046@broadcast";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chats.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(SCHEMA).unwrap();
+            for (chat, id, sender, from_me, ts) in [
+                (CHAT, "A", CHAT, false, 10),
+                (LIST, "B", CHAT, false, 20),
+                // Our own send to a list of ours.
+                (LIST, "O", "5521@s.whatsapp.net", true, 25),
+                (LIST, "D", CHAT, false, 30),
+            ] {
+                conn.execute(
+                    "INSERT INTO messages (chat, id, sender, from_me, ts, kind, body)
+                     VALUES (?1, ?2, ?3, ?4, ?5, 'text', ?2)",
+                    params![chat, id, sender, from_me, ts],
+                )
+                .unwrap();
+            }
+            conn.execute(
+                "INSERT INTO reactions VALUES (?1, 'B', '5521@s.whatsapp.net', '👍')",
+                [LIST],
+            )
+            .unwrap();
+            for (jid, ts, unread) in [(CHAT, 10, 1), (LIST, 30, 2)] {
+                conn.execute(
+                    "INSERT INTO chats (jid, ts, unread) VALUES (?1, ?2, ?3)",
+                    params![jid, ts, unread],
+                )
+                .unwrap();
+            }
+            conn.pragma_update(None, "user_version", 8).unwrap();
+        }
+        let store = ChatStore::open(&path).unwrap();
+        let chats = store.chats().unwrap();
+        assert_eq!(chats.len(), 1);
+        assert_eq!(
+            (chats[0].jid.as_str(), chats[0].ts, chats[0].unread),
+            (CHAT, 30, 3)
+        );
+        assert_eq!(chats[0].preview, "D");
+        let moved: Vec<_> = store
+            .messages(CHAT, None, 10)
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.id, m.reactions.len()))
+            .collect();
+        assert_eq!(
+            moved,
+            [
+                ("A".to_owned(), 0),
+                ("B".to_owned(), 1),
+                ("D".to_owned(), 0)
+            ]
+        );
+        assert!(store.messages(LIST, None, 10).unwrap().is_empty());
+        drop(store);
+        // Opening again keeps the merge and the version.
+        let store = ChatStore::open(&path).unwrap();
+        assert_eq!(store.chats().unwrap().len(), 1);
+    }
+
+    #[test]
     fn device_jids_find_names_lids_and_our_own_quotes() {
         let store = ChatStore::in_memory().unwrap();
         store.bind(BIND_OWNER, "5521", &[]).unwrap();
@@ -2441,7 +2566,7 @@ CREATE TABLE IF NOT EXISTS meta (
             .unwrap()
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
     }
 
     #[test]

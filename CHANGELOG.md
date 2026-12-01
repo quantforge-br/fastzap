@@ -229,6 +229,11 @@
 
 ### Fixed
 
+- Evolution Go messages a contact sends through a broadcast list appear in
+  the chat with that contact instead of a separate chat titled with the
+  list's number (`+1792318046`), where a reply would go to the list. Stores
+  migrate to schema 9, which moves the stored messages to the sender's chat
+  and removes the list chats; our own sends to a list are not kept.
 - `release-upload.sh` refuses release candidate tags whose number is not a
   positive integer, such as `-rc.1x`.
 - The Arch package keeps an existing 256x256 icon folder instead of failing

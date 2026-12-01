@@ -848,11 +848,21 @@ fn parse_live_message(data: &Value) -> Vec<Change> {
         return Vec::new();
     };
     let id = str_at(info, "ID");
-    let chat = str_at(info, "Chat");
-    if id.is_empty() || chat.is_empty() || chat == "status@broadcast" {
+    let from_me = bool_at(info, "IsFromMe");
+    let mut chat = str_at(info, "Chat").to_owned();
+    if is_broadcast(&chat) {
+        // A broadcast list message belongs to the chat with its sender, as
+        // on the phone. Statuses and our own sends to a list have no chat.
+        let sender = bare_jid(str_at(info, "Sender"));
+        if chat == STATUS_BROADCAST || from_me || !(is_phone(&sender) || is_lid(&sender)) {
+            return Vec::new();
+        }
+        chat = sender;
+    }
+    if id.is_empty() || chat.is_empty() {
         return Vec::new();
     }
-    let from_me = bool_at(info, "IsFromMe");
+    let chat = chat.as_str();
     let mut changes = live_aliases(info, chat, from_me);
     let body = data.get("Message").and_then(|message| {
         parse_body(
@@ -883,6 +893,14 @@ pub fn is_lid(jid: &str) -> bool {
 pub fn is_phone(jid: &str) -> bool {
     jid.strip_suffix("@s.whatsapp.net")
         .is_some_and(|number| !number.is_empty())
+}
+
+/// The status feed, which is not a chat.
+const STATUS_BROADCAST: &str = "status@broadcast";
+
+/// A broadcast list (`<creation time>@broadcast`) or the status feed.
+pub fn is_broadcast(jid: &str) -> bool {
+    jid.ends_with("@broadcast")
 }
 
 /// One `WebMessageInfo` of a HistorySync conversation.
@@ -922,7 +940,9 @@ fn parse_history(data: &Value) -> History {
             list.iter()
                 .filter_map(|conv| {
                     let jid = str_at(conv, "ID");
-                    if jid.is_empty() || jid == "status@broadcast" {
+                    // The phone keeps what a list delivered in the chat
+                    // with its sender; a list of ours is not a chat.
+                    if jid.is_empty() || is_broadcast(jid) {
                         return None;
                     }
                     let messages = conv
@@ -1424,7 +1444,8 @@ mod tests {
                 "messages": [{"message": {
                     "key": {"remoteJID": "120@g.us", "fromMe": false, "ID": "H1", "participant": "552@s.whatsapp.net"},
                     "message": {"conversation": "old"}, "messageTimestamp": 1700000000, "status": 4}}]
-            }, {"ID": "status@broadcast", "messages": []}]
+            }, {"ID": "status@broadcast", "messages": []},
+            {"ID": "1792318046@broadcast", "messages": []}]
         }}});
         let Event::History(history) = parse(&event) else {
             panic!()
@@ -1520,6 +1541,44 @@ mod tests {
         let echo = json!({"ID": "M4", "Chat": "77@lid",
             "Sender": "5521:83@s.whatsapp.net", "IsFromMe": true});
         assert!(aliases_of("SendMessage", echo).is_empty());
+    }
+
+    #[test]
+    fn broadcast_list_messages_join_the_chat_with_their_sender() {
+        let from_list = |info: Value| {
+            parse(&json!({"event": "Message", "data": {
+                "Info": info, "Message": {"conversation": "bom dia"}}}))
+        };
+        let Event::Changes(changes) = from_list(json!({"ID": "M1",
+            "Chat": "1792318046@broadcast", "Sender": "551:3@s.whatsapp.net",
+            "SenderAlt": "77@lid", "IsFromMe": false, "IsGroup": true}))
+        else {
+            panic!()
+        };
+        assert_eq!(
+            changes[0],
+            Change::Alias {
+                lid: "77@lid".into(),
+                pn: "551@s.whatsapp.net".into()
+            }
+        );
+        let Some(Change::New(m)) = changes.last() else {
+            panic!()
+        };
+        assert_eq!(
+            (m.chat.as_str(), m.sender.as_str(), m.body.as_str()),
+            ("551@s.whatsapp.net", "551@s.whatsapp.net", "bom dia")
+        );
+        // Our own send to a list, a status and a list without a sender.
+        for info in [
+            json!({"ID": "M2", "Chat": "1792318046@broadcast",
+                "Sender": "5521:12@s.whatsapp.net", "IsFromMe": true}),
+            json!({"ID": "M3", "Chat": "status@broadcast",
+                "Sender": "551@s.whatsapp.net", "IsFromMe": false}),
+            json!({"ID": "M4", "Chat": "1792318046@broadcast", "IsFromMe": false}),
+        ] {
+            assert_eq!(from_list(info), Event::Changes(Vec::new()));
+        }
     }
 
     #[test]

@@ -469,7 +469,12 @@ load is retried on the next status check.
   `5511@s.whatsapp.net`): the parser strips it from chats, senders, receipts,
   typing, push names and pictures, and `canonical` strips it before resolving
   a LID; the schema 8 migration strips it from stored senders, reaction
-  authors and contacts.
+  authors and contacts. A broadcast list (`<creation time>@broadcast`) is
+  never a chat: the parser stores what a list delivered in the chat with its
+  sender, as the phone does, and drops statuses, our own sends to a list and
+  list conversations of a history sync; the schema 9 migration moves stored
+  list messages and their reactions to the sender's chat, adds the list's
+  unread count to it and deletes the list chats.
 - `evolution` (session): `sync` starts/stops sessions according to the enabled
   accounts, serialized by a lifecycle lock; stopping the session cancels
   in-flight work. Each session checks the instance via the admin listing and only
