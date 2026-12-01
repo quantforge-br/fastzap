@@ -181,12 +181,27 @@ impl AccountStore {
     }
 
     pub fn create(&self, new: NewAccount, limit: u32) -> Result<Account, AccountError> {
+        self.create_within(new, limit, true)
+    }
+
+    /// Create an account unless `limit` accounts are already in use (see
+    /// [`in_use`]): hidden WhatsApp Web accounts do not count towards it.
+    pub fn create_within(
+        &self,
+        new: NewAccount,
+        limit: u32,
+        whatsapp_web: bool,
+    ) -> Result<Account, AccountError> {
         if new.kind == AccountKind::EvolutionGo && new.evolution.is_none() {
             return Err(AccountError::MissingEvolutionConfig);
         }
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
-        let count: u32 = tx.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))?;
+        let count: u32 = tx.query_row(
+            "SELECT COUNT(*) FROM accounts WHERE ?1 OR kind != ?2",
+            params![whatsapp_web, AccountKind::WhatsappWeb.as_str()],
+            |r| r.get(0),
+        )?;
         if count >= limit {
             return Err(AccountError::LimitReached(limit));
         }
@@ -338,6 +353,15 @@ impl AccountStore {
     }
 }
 
+/// The accounts the app works with. While the WhatsApp Web mode is off its
+/// accounts stay stored but are left out everywhere.
+pub fn in_use(mut accounts: Vec<Account>, whatsapp_web: bool) -> Vec<Account> {
+    if !whatsapp_web {
+        accounts.retain(|a| a.kind != AccountKind::WhatsappWeb);
+    }
+    accounts
+}
+
 fn row_to_account(row: &Row<'_>) -> rusqlite::Result<Account> {
     let kind = AccountKind::parse(&row.get::<_, String>("kind")?);
     let evolution = match row.get::<_, Option<String>>("evo_base_url")? {
@@ -460,6 +484,48 @@ mod tests {
         imported.name = "Theirs".into();
         assert!(!store.insert_imported(&imported).unwrap());
         assert_eq!(store.get(a.id).unwrap().name, "Mine");
+    }
+
+    fn evolution(name: &str) -> NewAccount {
+        NewAccount {
+            kind: AccountKind::EvolutionGo,
+            evolution: Some(EvolutionConfig {
+                base_url: "https://evo.example".into(),
+                instance_id: Some("uuid".into()),
+                instance_name: None,
+            }),
+            ..web(name)
+        }
+    }
+
+    #[test]
+    fn whatsapp_web_accounts_are_left_out_while_the_mode_is_off() {
+        let store = AccountStore::in_memory().unwrap();
+        store.create(web("Web"), 5).unwrap();
+        store.create(evolution("Evo"), 5).unwrap();
+        let names = |whatsapp_web| -> Vec<String> {
+            in_use(store.list().unwrap(), whatsapp_web)
+                .into_iter()
+                .map(|a| a.name)
+                .collect()
+        };
+        assert_eq!(names(true), ["Web", "Evo"]);
+        assert_eq!(names(false), ["Evo"]);
+    }
+
+    #[test]
+    fn hidden_whatsapp_web_accounts_do_not_count_towards_the_limit() {
+        let store = AccountStore::in_memory().unwrap();
+        store.create(web("Web"), 5).unwrap();
+        assert!(matches!(
+            store.create_within(evolution("A"), 1, true),
+            Err(AccountError::LimitReached(1))
+        ));
+        store.create_within(evolution("A"), 1, false).unwrap();
+        assert!(matches!(
+            store.create_within(evolution("B"), 1, false),
+            Err(AccountError::LimitReached(1))
+        ));
     }
 
     #[test]

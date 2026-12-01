@@ -25,10 +25,10 @@ pub fn emit_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
     settings
 }
 
-/// Send the current account list to the UI.
+/// Send the accounts in use to the UI.
 pub fn emit_accounts<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<Account>, AccountError> {
     let _order = SNAPSHOTS.lock().unwrap_or_else(PoisonError::into_inner);
-    let list = app.state::<AppState>().accounts.list()?;
+    let list = app.state::<AppState>().accounts_in_use()?;
     let _ = app.emit(ACCOUNTS_CHANGED, &list);
     Ok(list)
 }
@@ -130,6 +130,13 @@ pub fn on_settings_changed<R: Runtime>(app: &AppHandle<R>, old: &Settings, new: 
     if old.system.start_system != new.system.start_system {
         crate::autostart::sync(app, new.system.start_system);
     }
+    // The preference decides which accounts are in use.
+    if old.system.whatsapp_web_enabled != new.system.whatsapp_web_enabled {
+        if let Err(e) = emit_accounts(app) {
+            log::warn!("failed to list accounts: {e}");
+        }
+        on_accounts_changed(app);
+    }
     super::panel::on_settings_changed(app, old, new);
     let (oa, na) = (&old.appearance, &new.appearance);
     if oa.tray_icon != na.tray_icon
@@ -148,8 +155,9 @@ pub fn on_accounts_changed<R: Runtime>(app: &AppHandle<R>) {
     if let Err(e) = state.webviews.sync(app) {
         log::warn!("failed to sync account webviews: {e}");
     }
-    // Disabled accounts stop reporting, so their last count must not linger.
-    if let Ok(accounts) = state.accounts.list() {
+    // Disabled and hidden accounts stop reporting, so their last count must
+    // not linger.
+    if let Ok(accounts) = state.accounts_in_use() {
         let enabled: Vec<i64> = accounts
             .iter()
             .filter(|a| a.enabled)

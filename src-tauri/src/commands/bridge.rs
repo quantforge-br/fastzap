@@ -211,7 +211,7 @@ pub fn wa_open_account_selector(
     let unread = state.unread.snapshot();
     let menu = Menu::new(&app)?;
     let mut others = 0;
-    for account in state.accounts.list()? {
+    for account in state.accounts_in_use()? {
         if account.id == id || !account.enabled {
             continue;
         }

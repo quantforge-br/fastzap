@@ -175,7 +175,7 @@ pub fn paste_plain_text<R: Runtime>(app: &AppHandle<R>, account_id: i64) {
 /// Activate the n-th (1-based) enabled account, as `Ctrl+1..9` in ZapZap.
 pub fn activate_nth<R: Runtime>(app: &AppHandle<R>, n: usize) {
     let state = app.state::<AppState>();
-    let Ok(accounts) = state.accounts.list() else {
+    let Ok(accounts) = state.accounts_in_use() else {
         return;
     };
     if let Some(account) = accounts
@@ -190,7 +190,7 @@ pub fn activate_nth<R: Runtime>(app: &AppHandle<R>, n: usize) {
 /// `preferred` when it is an enabled WhatsApp Web account, or else the first
 /// enabled one.
 pub fn web_account<R: Runtime>(app: &AppHandle<R>, preferred: Option<i64>) -> Option<i64> {
-    let accounts = app.state::<AppState>().accounts.list().ok()?;
+    let accounts = app.state::<AppState>().accounts_in_use().ok()?;
     pick_web_account(&accounts, preferred)
 }
 
@@ -206,7 +206,10 @@ fn pick_web_account(accounts: &[Account], preferred: Option<i64>) -> Option<i64>
 
 pub fn activate<R: Runtime>(app: &AppHandle<R>, account_id: i64) {
     let state = app.state::<AppState>();
-    if !state.accounts.get(account_id).is_ok_and(|a| a.enabled) {
+    let usable = state
+        .accounts_in_use()
+        .is_ok_and(|accounts| accounts.iter().any(|a| a.id == account_id && a.enabled));
+    if !usable {
         return;
     }
     state.webviews.set_active(app, Some(account_id));
@@ -292,5 +295,17 @@ mod tests {
         assert_eq!(pick_web_account(&accounts, Some(1)), Some(3));
         assert_eq!(pick_web_account(&accounts, None), Some(3));
         assert_eq!(pick_web_account(&accounts[..2], Some(2)), None);
+    }
+
+    #[test]
+    fn links_have_no_account_while_whatsapp_web_is_off() {
+        let accounts = crate::accounts::in_use(
+            vec![
+                account(1, AccountKind::WhatsappWeb, true),
+                account(2, AccountKind::EvolutionGo, true),
+            ],
+            false,
+        );
+        assert_eq!(pick_web_account(&accounts, Some(1)), None);
     }
 }

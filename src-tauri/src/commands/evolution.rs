@@ -159,15 +159,16 @@ pub async fn evo_setup(
             }
         }
         None => {
-            let limit = state.settings.get().system.max_accounts;
-            let account = state.accounts.create(
+            let system = state.settings.get().system;
+            let account = state.accounts.create_within(
                 NewAccount {
                     name: setup.name.trim().to_owned(),
                     icon: setup.icon,
                     kind: AccountKind::EvolutionGo,
                     evolution: Some(evolution),
                 },
-                limit,
+                system.max_accounts,
+                system.whatsapp_web_enabled,
             )?;
             if let Err(e) = store_credentials(&state, account.id, &admin, &token) {
                 restore_credentials(&state, account.id, (None, None));

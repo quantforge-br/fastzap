@@ -1,14 +1,14 @@
 use tauri::{AppHandle, State};
 
 use super::CommandResult;
-use crate::accounts::{Account, AccountPatch, NewAccount, user_agent};
+use crate::accounts::{Account, AccountKind, AccountPatch, NewAccount, user_agent};
 use crate::app::effects;
 use crate::app::state::AppState;
 use crate::i18n::tr;
 
 #[tauri::command]
 pub fn accounts_list(state: State<'_, AppState>) -> CommandResult<Vec<Account>> {
-    Ok(state.accounts.list()?)
+    Ok(state.accounts_in_use()?)
 }
 
 // Commands that may create or recreate webviews are async: creating a
@@ -20,8 +20,14 @@ pub async fn accounts_create(
     state: State<'_, AppState>,
     account: NewAccount,
 ) -> CommandResult<Account> {
-    let limit = state.settings.get().system.max_accounts;
-    let created = state.accounts.create(account, limit)?;
+    let system = state.settings.get().system;
+    if account.kind == AccountKind::WhatsappWeb && !system.whatsapp_web_enabled {
+        return Err(tr("WhatsApp Web is turned off.").into());
+    }
+    let created =
+        state
+            .accounts
+            .create_within(account, system.max_accounts, system.whatsapp_web_enabled)?;
     effects::accounts_changed(&app)?;
     Ok(created)
 }

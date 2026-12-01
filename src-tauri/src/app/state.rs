@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::accounts::AccountStore;
+use crate::accounts::{Account, AccountError, AccountStore};
 use crate::downloads::Downloads;
 use crate::paths::AppPaths;
 use crate::secrets::SecretStore;
@@ -20,4 +20,15 @@ pub struct AppState {
     pub downloads: Downloads,
     pub permissions: crate::permissions::Granted,
     pub spellcheck: crate::spellcheck::Spellcheck,
+}
+
+impl AppState {
+    /// The stored accounts, without the WhatsApp Web ones while that mode is
+    /// off. Everything shown or driven by the app goes through this list.
+    pub fn accounts_in_use(&self) -> Result<Vec<Account>, AccountError> {
+        Ok(crate::accounts::in_use(
+            self.accounts.list()?,
+            self.settings.get().system.whatsapp_web_enabled,
+        ))
+    }
 }

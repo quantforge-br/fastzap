@@ -154,7 +154,8 @@ impl WebviewManager {
         }
     }
 
-    /// Create webviews for enabled WhatsApp Web accounts and close the others.
+    /// Create webviews for the enabled WhatsApp Web accounts in use and close
+    /// the others.
     pub fn sync<R: Runtime>(&self, app: &AppHandle<R>) -> anyhow::Result<()> {
         {
             let mut syncing = self.syncing.lock().unwrap();
@@ -177,7 +178,7 @@ impl WebviewManager {
 
     fn sync_once<R: Runtime>(&self, app: &AppHandle<R>) -> anyhow::Result<()> {
         let state = app.state::<AppState>();
-        let accounts = state.accounts.list()?;
+        let accounts = state.accounts_in_use()?;
         let wanted: BTreeSet<i64> = accounts
             .iter()
             .filter(|a| a.enabled && a.kind == AccountKind::WhatsappWeb)
