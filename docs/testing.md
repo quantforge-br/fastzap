@@ -85,6 +85,15 @@ after `kill -9` on the account's `WebKitWebProcess`, theme, and grid (cards for
 all accounts, including disabled and Evolution Go ones; the card opens the
 account).
 
+Turn "Use WhatsApp Web" off in Settings → Accounts: the `wa-*` webviews close,
+the WhatsApp Web accounts leave the sidebar, grid, Users menu, and panel, the
+Permissions, Privacy and Network, and Advanced Customizations pages disappear,
+and `Ctrl+U` opens the Evolution Go setup. Turning it back on brings the
+accounts and their sessions back without a new pairing. With a clean data
+folder, no `wa-*` webview exists while the first-run setup is open, and
+finishing it with WhatsApp Web off ends on the empty state offering an
+Evolution Go account.
+
 Without a PipeWire server (isolated D-Bus session/test runtime), the
 `pipewire-alsa` plugin deadlocks the web process when WhatsApp opens the audio
 output and the page goes blank; in those environments point `ALSA_CONFIG_PATH`

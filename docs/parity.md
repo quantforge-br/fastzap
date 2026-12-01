@@ -11,7 +11,7 @@ the equivalent FastZap module, and intentional differences.
 | `SIGTERM` → clean exit | `app/unix_signal_bridge.py` | `app::lifecycle` | |
 | Geometry, close to tray, confirmation | `app/window_lifecycle.py` | `app::lifecycle` + `tauri-plugin-window-state` | `SIGINT` also quits cleanly |
 | Custom title bar (CSR) | `ui/components/client_side_window*` | `src/lib/components/TitleBar.svelte` | same `csr_*` options, applied without restart; opaque 4 px frame instead of the translucent margin with rounded corners; new `appearance.title_bar` ("Show title bar") hides any bar, native or custom |
-| Accounts, limit, activation, avatar, UA, DND, zoom | `features/accounts` | `accounts` + Accounts page | new account kind: Evolution Go |
+| Accounts, limit, activation, avatar, UA, DND, zoom | `features/accounts` | `accounts` + Accounts page | new account kind: Evolution Go; new `system.whatsapp_web_enabled` ("Use WhatsApp Web") hides the WhatsApp Web accounts and leaves only Evolution Go in use |
 | Sidebar, grid, locking, refresh | `features/browser/shell` | `src/routes/+page.svelte` + `src/lib/accounts/AccountsOverview.svelte` | the grid is the accounts overview (cards, no webviews) and includes Evolution Go accounts |
 | Menu bar and interface scale | `ui/main_window`, `appearance.scale` | `MenuBar.svelte` (native menus) + webview zoom | |
 | Settings pages | `features/settings` | `src/lib/settings/` | same order and texts |
@@ -43,7 +43,7 @@ the equivalent FastZap module, and intentional differences.
 | Update check | `core/update_checker.py` | `update` | same policy per packaging format; dialog instead of popover; download from the releases page |
 | Problem reports | `core/reporting`, `features/reporting` | `reporting` + `src/lib/reporting/` | no `faulthandler`/crash zip: logs are the current session's warnings; see gaps |
 | Donation and reminder | `features/donation` | — | removed: FastZap does not ask for donations |
-| Onboarding | `features/initial_setup` | `src/lib/onboarding/` | the language is applied on completion; the Flatpak section shows the `flatpak override` command with no link to Flatseal |
+| Onboarding | `features/initial_setup` | `src/lib/onboarding/` | new "Accounts" step choosing whether WhatsApp Web is used, and no WhatsApp Web page loads before the setup ends; the language is applied on completion; the Flatpak section shows the `flatpak override` command with no link to Flatseal |
 | Performance | `core/config/settings/performance.py` | `settings::performance` | see gaps |
 | Packaging | `.github/packaging`, `tools/com.rtosta.zapzap.yaml`, `share/` | `packaging/`, `.github/workflows/build-*.yml` | deb, rpm, AppImage, Flatpak (GNOME 50), snap, Windows NSIS/MSI (x86_64; arm64 NSIS only), and universal dmg; no COPR, no Flathub (the manifest downloads dependencies over the network), and macOS without notarization |
 | Evolution Go account (new) | — | `evolution` + `src/lib/evolution/` | native chat over an Evolution Go instance: pairing by QR, code, or passkey; text, media, replies, reactions, edits, deletion, receipts, and typing; see gaps |

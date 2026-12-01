@@ -102,6 +102,19 @@ which makes WhatsApp show its drop zone during the drag; wry's `Leave` event
 bridge command is involved. The `ui` webview keeps Tauri events for Evolution
 Go chat attachments.
 
+WhatsApp Web is optional. With `system.whatsapp_web_enabled` off, the stored
+WhatsApp Web accounts (the default account 1 included, which is still created
+on an empty store) are left out by `AppState::accounts_in_use`, the list every
+snapshot and decision uses: `accounts://changed` and `accounts_list`, the
+manager's `sync`, activation, `Ctrl+1..9`, deep links, the unread registry and
+the account selector. Their webviews are closed while their profiles stay on
+disk, they do not count towards `max_accounts`, and `accounts_create` refuses
+the kind; turning the mode back on restores them without a new pairing.
+Changing the preference runs the same effects as an account change. During a
+launch that opens the first-run setup the manager also holds every account
+webview back (`set_setup_pending`) until `onboarding.completed` is saved, so
+WhatsApp Web is not contacted before the user could turn it off.
+
 The frontend reports the free area (right of the sidebar) via
 `layout_set_bounds`; the manager positions the active account in that area and
 hides the others. Grid mode is ZapZap's accounts overview: all child webviews
@@ -331,9 +344,10 @@ page.
 ## Onboarding and helper dialogs
 
 When loading the preferences, `+page.svelte` decides once per run: a false
-`onboarding.completed` opens `src/lib/onboarding/Onboarding.svelte` (six steps
-of ZapZap's `InitialSetupDialog` over a local draft, `draft.ts`); "Skip" only
-marks `completed` and "Finish" writes everything in one `settings_patch`,
+`onboarding.completed` opens `src/lib/onboarding/Onboarding.svelte` (the steps
+of ZapZap's `InitialSetupDialog` plus an account-modes step that can turn
+WhatsApp Web off, over a local draft, `draft.ts`; the permissions step is
+skipped without WhatsApp Web); "Skip" only marks `completed` and "Finish" writes everything in one `settings_patch`,
 forcing "Quit" on close when the tray stays off. FastZap shows no donation
 prompt. The `open_chat_by_number` (`src/lib/chat/`, validation mirroring
 `webview::deeplink`) and `show_shortcuts` (`src/lib/shortcuts/`) actions open
