@@ -6,12 +6,14 @@
   import { iconSrc } from "$lib/accounts/icon";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import SetupDialog from "$lib/evolution/SetupDialog.svelte";
+  import { evolutionSetupRequest } from "$lib/evolution/request.svelte";
   import Row from "$lib/components/settings/Row.svelte";
   import Section from "$lib/components/settings/Section.svelte";
   import Switch from "$lib/components/settings/Switch.svelte";
+  import SwitchRow from "$lib/components/settings/SwitchRow.svelte";
   import { t } from "$lib/i18n/index.svelte";
   import { accounts as accountsApi, events, on, type Account, type Settings } from "$lib/ipc";
-  import { store } from "$lib/stores/settings.svelte";
+  import { patchSettings, store } from "$lib/stores/settings.svelte";
 
   import Page from "../Page.svelte";
 
@@ -23,9 +25,17 @@
   let alert = $state<{ title: string; message: string } | null>(null);
 
   const limit = $derived((store.settings as Settings).system.max_accounts);
+  const webEnabled = $derived((store.settings as Settings).system.whatsapp_web_enabled);
   const full = $derived(list.length >= limit);
   // Keep the dialog bound to the live account so a photo sync shows up.
   const editTarget = $derived(editing ? (list.find((a) => a.id === editing!.id) ?? null) : null);
+
+  // "New account" asks for the Evolution Go setup while WhatsApp Web is off.
+  $effect(() => {
+    if (!evolutionSetupRequest.requested) return;
+    evolutionSetupRequest.requested = false;
+    evolutionSetup = { account: null };
+  });
 
   onMount(() => {
     const unlisten = on<Account[]>(events.accountsChanged, (a) => (list = a));
@@ -76,11 +86,25 @@
 </script>
 
 <Page title={t("Accounts")} description={t("Manage your accounts and individual preferences.")}>
+  <Section title={t("Account types")} description={t("Choose how FastZap connects to WhatsApp.")}>
+    <SwitchRow
+      title={t("Use WhatsApp Web")}
+      description={t(
+        "When off, WhatsApp Web accounts stay saved but are hidden and not loaded; only Evolution Go accounts are used.",
+      )}
+      checked={webEnabled}
+      onchange={(whatsapp_web_enabled) => patchSettings({ system: { whatsapp_web_enabled } })}
+    />
+  </Section>
+
   <Section title={t("Account list")} description={t("Each account can have independent settings.")}>
     {#snippet actions()}
-      <button class="btn primary" disabled={full} onclick={add}>+ {t("Add account")}</button>
+      {#if webEnabled}
+        <button class="btn primary" disabled={full} onclick={add}>+ {t("Add account")}</button>
+      {/if}
       <button
         class="btn"
+        class:primary={!webEnabled}
         disabled={full}
         title={t("Use WhatsApp through your own Evolution Go server instead of WhatsApp Web.")}
         onclick={() => (evolutionSetup = { account: null })}>+ {t("Evolution Go")}</button

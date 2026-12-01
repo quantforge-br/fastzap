@@ -4,10 +4,12 @@
   import { store } from "$lib/stores/settings.svelte";
 
   import { DEFAULT_PAGE, PAGES } from "./pages";
+  import { pagesFor } from "./visibility";
 
   let { page = $bindable(DEFAULT_PAGE), onclose }: { page?: string; onclose: () => void } = $props();
 
-  const current = $derived(PAGES.find((p) => p.id === page) ?? PAGES[0]);
+  const pages = $derived(pagesFor(PAGES, store.settings?.system.whatsapp_web_enabled ?? true));
+  const current = $derived(pages.find((p) => p.id === page) ?? pages[0]);
   // Avoid a double click on the gear landing on Quit (ZapZap does the same).
   let armed = $state(false);
   $effect(() => {
@@ -30,7 +32,7 @@
       </button>
     </header>
     <nav>
-      {#each PAGES as item (item.id)}
+      {#each pages as item (item.id)}
         <button class="nav" class:active={item.id === current.id} onclick={() => (page = item.id)}>
           {t(item.label)}
         </button>

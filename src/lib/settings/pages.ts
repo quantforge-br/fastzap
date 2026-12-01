@@ -17,17 +17,19 @@ export interface SettingsPage {
   id: string;
   label: string;
   component: Component;
+  /** Only configures WhatsApp Web accounts. */
+  webOnly?: boolean;
 }
 
 export const PAGES: SettingsPage[] = [
   { id: "accounts", label: "Accounts", component: Accounts },
   { id: "appearance", label: "Appearance", component: Appearance },
   { id: "notifications", label: "Notifications", component: Notifications },
-  { id: "permissions", label: "Permissions", component: Permissions },
+  { id: "permissions", label: "Permissions", component: Permissions, webOnly: true },
   { id: "system_startup", label: "System and startup", component: SystemStartup },
   { id: "language_downloads", label: "Language and Download", component: LanguageDownloads },
-  { id: "network_privacy", label: "Privacy and Network", component: NetworkPrivacy },
-  { id: "advanced_customizations", label: "Advanced Customizations", component: Customizations },
+  { id: "network_privacy", label: "Privacy and Network", component: NetworkPrivacy, webOnly: true },
+  { id: "advanced_customizations", label: "Advanced Customizations", component: Customizations, webOnly: true },
   { id: "performance_experimental", label: "Performance experimental", component: Performance },
   { id: "debugging", label: "Report a problem", component: Debugging },
   { id: "about", label: "About", component: About },

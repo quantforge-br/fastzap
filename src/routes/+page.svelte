@@ -17,6 +17,7 @@
   import Onboarding from "$lib/onboarding/Onboarding.svelte";
   import ShortcutsDialog from "$lib/shortcuts/ShortcutsDialog.svelte";
   import ChatView from "$lib/evolution/ChatView.svelte";
+  import { evolutionSetupRequest } from "$lib/evolution/request.svelte";
   import { closeReport, openReport, reportDialog } from "$lib/reporting/request.svelte";
   import { DEFAULT_PAGE } from "$lib/settings/pages";
   import { patchSettings, startSettings, store } from "$lib/stores/settings.svelte";
@@ -96,6 +97,7 @@
   });
 
   const visible = $derived(accounts.filter((a) => a.enabled));
+  const webEnabled = $derived(store.settings?.system.whatsapp_web_enabled ?? true);
   const active = $derived(visible.find((a) => a.id === layout.active) ?? null);
 
   // Owned UI panels cover the native webviews, which are hidden meanwhile.
@@ -181,7 +183,10 @@
     if (action.action === "add_account") {
       // As in ZapZap: create the account right away and show it in settings.
       // At the limit the backend refuses and the page shows the limit.
-      addAccount().catch(() => {});
+      // Without WhatsApp Web a new account is an Evolution Go one, which
+      // needs its server first.
+      if (webEnabled) addAccount().catch(() => {});
+      else evolutionSetupRequest.requested = true;
       settingsPage = "accounts";
       return openPanel("settings");
     }
@@ -369,7 +374,16 @@
         />
       {/key}
     {:else if visible.length === 0}
-      <section class="placeholder"><p>{t("No enabled accounts.")}</p></section>
+      <section class="placeholder">
+        {#if webEnabled}
+          <p>{t("No enabled accounts.")}</p>
+        {:else}
+          <p>{t("WhatsApp Web is turned off and no Evolution Go account is enabled.")}</p>
+          <button class="btn primary" onclick={() => onUiAction({ action: "add_account", account_id: null })}>
+            {t("Add Evolution Go account")}
+          </button>
+        {/if}
+      </section>
     {/if}
   </main>
 </div>

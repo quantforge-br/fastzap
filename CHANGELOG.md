@@ -4,6 +4,12 @@
 
 ### Added
 
+- WhatsApp Web is optional: "Use WhatsApp Web" in Settings → Accounts
+  (`system.whatsapp_web_enabled`, on by default) turns the mode off. Its
+  accounts stay saved with their sessions but are hidden and never loaded,
+  they stop counting towards the account limit, "New account" opens the
+  Evolution Go setup, and the settings pages that only configure WhatsApp Web
+  (Permissions, Privacy and Network, Advanced Customizations) are hidden.
 - Brazilian Portuguese translations for the new account, chat, dictionary and
   About messages.
 - Evolution Go messages that failed to send, or whose send is unknown, can be
