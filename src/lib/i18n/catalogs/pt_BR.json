@@ -1284,7 +1284,15 @@
   "Evolution Go accounts open the chat without a message.": "Contas Evolution Go abrem a conversa sem mensagem.",
   "WhatsApp Web for {platform}": "WhatsApp Web para {platform}",
   "Could not add account": "Não foi possível adicionar a conta",
-  "The account could not be added. Please try again.": "A conta não pôde ser adicionada. Tente novamente."
+  "The account could not be added. Please try again.": "A conta não pôde ser adicionada. Tente novamente.",
+  "Account types": "Tipos de conta",
+  "Choose how FastZap connects to WhatsApp.": "Escolha como o FastZap se conecta ao WhatsApp.",
+  "Use WhatsApp Web": "Usar o WhatsApp Web",
+  "When off, WhatsApp Web accounts stay saved but are hidden and not loaded; only Evolution Go accounts are used.": "Quando desligado, as contas do WhatsApp Web continuam salvas, mas ficam ocultas e não são carregadas; apenas as contas Evolution Go são usadas.",
+  "WhatsApp Web is turned off and no Evolution Go account is enabled.": "O WhatsApp Web está desligado e nenhuma conta Evolution Go está ativada.",
+  "WhatsApp Web is turned off.": "O WhatsApp Web está desligado.",
+  "Each account opens the official WhatsApp Web page in its own isolated view.": "Cada conta abre a página oficial do WhatsApp Web em uma visualização isolada própria.",
+  "Evolution Go accounts are added in Settings → Accounts after this setup.": "As contas Evolution Go são adicionadas em Configurações → Contas depois desta configuração."
  },
  "plurals": {
   "{count} crash report": [

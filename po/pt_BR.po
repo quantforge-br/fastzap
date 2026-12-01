@@ -6120,6 +6120,49 @@ msgstr "Não foi possível adicionar a conta"
 msgid "The account could not be added. Please try again."
 msgstr "A conta não pôde ser adicionada. Tente novamente."
 
+#: src/lib/settings/pages/Accounts.svelte
+msgid "Account types"
+msgstr "Tipos de conta"
+
+#: src/lib/settings/pages/Accounts.svelte src/lib/onboarding/Onboarding.svelte
+msgid "Choose how FastZap connects to WhatsApp."
+msgstr "Escolha como o FastZap se conecta ao WhatsApp."
+
+#: src/lib/settings/pages/Accounts.svelte src/lib/onboarding/Onboarding.svelte
+msgid "Use WhatsApp Web"
+msgstr "Usar o WhatsApp Web"
+
+#: src/lib/settings/pages/Accounts.svelte src/lib/onboarding/Onboarding.svelte
+msgid ""
+"When off, WhatsApp Web accounts stay saved but are hidden and not loaded; "
+"only Evolution Go accounts are used."
+msgstr ""
+"Quando desligado, as contas do WhatsApp Web continuam salvas, mas ficam "
+"ocultas e não são carregadas; apenas as contas Evolution Go são usadas."
+
+#: src/routes/+page.svelte
+msgid "WhatsApp Web is turned off and no Evolution Go account is enabled."
+msgstr ""
+"O WhatsApp Web está desligado e nenhuma conta Evolution Go está ativada."
+
+#: src-tauri/src/commands/accounts.rs
+msgid "WhatsApp Web is turned off."
+msgstr "O WhatsApp Web está desligado."
+
+#: src/lib/onboarding/Onboarding.svelte
+msgid ""
+"Each account opens the official WhatsApp Web page in its own isolated view."
+msgstr ""
+"Cada conta abre a página oficial do WhatsApp Web em uma visualização "
+"isolada própria."
+
+#: src/lib/onboarding/Onboarding.svelte
+msgid ""
+"Evolution Go accounts are added in Settings → Accounts after this setup."
+msgstr ""
+"As contas Evolution Go são adicionadas em Configurações → Contas depois "
+"desta configuração."
+
 #~ msgid ""
 #~ "Show only chat avatars at a fixed width. Resizing is unavailable while "
 #~ "enabled."
