@@ -22,7 +22,7 @@ use crate::evolution::store::{self, ChatMessage, ChatSummary, MessageAnchor};
 use crate::evolution::{self as evo, Connection, Evolution, Session};
 use crate::i18n::tr;
 use crate::secrets::{self, Secret};
-use crate::upload::{MAX_UPLOAD, mime_for, read_upload};
+use crate::upload::{MAX_UPLOAD, UploadError, mime_for, read_upload};
 
 const MAX_TEXT: usize = 65_536;
 const PAGE_MAX: u32 = 200;
@@ -628,21 +628,92 @@ pub async fn evo_send_file(
         read_upload(&path, MAX_UPLOAD).map(|bytes| (path, bytes))
     })
     .await??;
-    let mime = mime_for(&path);
-    let (media, kind) = media_kind(mime);
     let file_name = path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("file")
         .to_owned();
-    let quote = quote_for(&session, &chat, quote.as_deref())?;
+    send_upload(&app, &session, &chat, &caption, quote, file_name, bytes)
+        .await
+        .map(|()| true)
+}
+
+/// Send a file pasted into the conversation, such as a copied image. The page
+/// holds it in memory only, so `data` is its content in base64; `name` is
+/// shown with the message and its extension decides the media type.
+#[tauri::command]
+pub async fn evo_send_pasted(
+    app: AppHandle,
+    account_id: i64,
+    chat: String,
+    caption: String,
+    quote: Option<String>,
+    name: String,
+    data: String,
+) -> CommandResult<()> {
+    let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
+    let bytes = tokio::task::spawn_blocking(move || decode_pasted(&data, MAX_UPLOAD)).await??;
+    let file_name = pasted_file_name(&name);
+    send_upload(&app, &session, &chat, &caption, quote, file_name, bytes).await
+}
+
+/// The bytes of a pasted file of at most `limit` bytes.
+fn decode_pasted(data: &str, limit: u64) -> CommandResult<Vec<u8>> {
+    // Checked on the text first, so an oversized paste is never decoded.
+    if data.len() as u64 > limit.div_ceil(3) * 4 {
+        return Err(UploadError::TooLarge.into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|_| tr("The pasted file could not be read."))?;
+    if bytes.len() as u64 > limit {
+        return Err(UploadError::TooLarge.into());
+    }
+    Ok(bytes)
+}
+
+/// The name of a pasted file as the page reported it, without any directory
+/// or control character; `file` when nothing is left.
+fn pasted_file_name(name: &str) -> String {
+    let name: String = name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(255)
+        .collect();
+    let name = name.trim();
+    if name.is_empty() || name.chars().all(|c| c == '.') {
+        "file".to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// Send `bytes` as the media its file name stands for, keeping our copy as
+/// the media cache of the sent message.
+async fn send_upload(
+    app: &AppHandle,
+    session: &Session,
+    chat: &str,
+    caption: &str,
+    quote: Option<String>,
+    file_name: String,
+    bytes: Vec<u8>,
+) -> CommandResult<()> {
+    let mime = mime_for(std::path::Path::new(&file_name));
+    let (media, kind) = media_kind(mime);
+    let quote = quote_for(session, chat, quote.as_deref())?;
     let sent_quote = quote.as_ref().map(client_quote);
-    let message = pending_message(&chat, kind, caption.trim(), &file_name, mime);
+    let message = pending_message(chat, kind, caption.trim(), &file_name, mime);
     let local = message.id.clone();
-    insert_pending(&app, &session, message, quote)?;
+    insert_pending(app, session, message, quote)?;
     // Our copy serves as the media cache of the sent message.
-    if let Ok(cached) = cache_bytes(&session, &chat, &local, &bytes, mime) {
-        let _ = session.store.set_media_file(&chat, &local, &cached);
+    if let Ok(cached) = cache_bytes(session, chat, &local, &bytes, mime) {
+        let _ = session.store.set_media_file(chat, &local, &cached);
     }
     let upload = MediaUpload {
         kind: media,
@@ -653,9 +724,9 @@ pub async fn evo_send_file(
     };
     let result = session
         .client
-        .send_media(&session.token, &chat, upload, &local, sent_quote.as_ref())
+        .send_media(&session.token, chat, upload, &local, sent_quote.as_ref())
         .await;
-    finish_send(&app, &session, &chat, &local, result).map(|()| true)
+    finish_send(app, session, chat, &local, result)
 }
 
 #[tauri::command]
@@ -985,6 +1056,39 @@ mod tests {
             media_kind(mime_for(Path::new("a.xyz"))).0,
             MediaKind::Document
         );
+    }
+
+    #[test]
+    fn pasted_files_decode_up_to_the_limit() {
+        let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+        assert_eq!(decode_pasted(&encode(&[7; 16]), 16).unwrap(), vec![7; 16]);
+        assert!(decode_pasted("", 16).unwrap().is_empty());
+        // 17 bytes encode to the same length as 18, the most 16 allows.
+        for size in [17, 19, 64] {
+            let err = decode_pasted(&encode(&vec![7; size]), 16).unwrap_err();
+            assert_eq!(err.message, tr("The file is larger than 100 MB."));
+        }
+        let err = decode_pasted("not base64!", 16).unwrap_err();
+        assert_eq!(err.message, tr("The pasted file could not be read."));
+    }
+
+    #[test]
+    fn pasted_names_keep_only_a_plain_file_name() {
+        assert_eq!(pasted_file_name("image.png"), "image.png");
+        assert_eq!(pasted_file_name("/home/me/Photo 1.JPG"), "Photo 1.JPG");
+        assert_eq!(pasted_file_name(r"C:\Users\me\a.pdf"), "a.pdf");
+        assert_eq!(pasted_file_name("a\n\u{0}b.png"), "ab.png");
+        assert_eq!(pasted_file_name("  "), "file");
+        assert_eq!(pasted_file_name("dir/"), "file");
+        assert_eq!(pasted_file_name(".."), "file");
+        assert_eq!(pasted_file_name(&"a".repeat(300)).len(), 255);
+    }
+
+    #[test]
+    fn pasted_images_are_sent_as_images() {
+        let name = pasted_file_name("image.png");
+        let mime = mime_for(Path::new(&name));
+        assert_eq!(media_kind(mime), (MediaKind::Image, MessageKind::Image));
     }
 
     #[test]

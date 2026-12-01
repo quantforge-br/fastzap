@@ -5141,6 +5141,10 @@ msgid "The file is larger than 100 MB."
 msgstr "O arquivo é maior que 100 MB."
 
 #: src-tauri/src/commands/evolution.rs
+msgid "The pasted file could not be read."
+msgstr "O arquivo colado não pôde ser lido."
+
+#: src-tauri/src/commands/evolution.rs
 msgid "The instance has no token."
 msgstr "A instância não tem token."
 

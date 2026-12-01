@@ -1063,6 +1063,7 @@
   "Only text messages can be edited.": "Apenas mensagens de texto podem ser editadas.",
   "Only your own sent messages can be changed.": "Apenas mensagens enviadas por você podem ser alteradas.",
   "The file is larger than 100 MB.": "O arquivo é maior que 100 MB.",
+  "The pasted file could not be read.": "O arquivo colado não pôde ser lido.",
   "The instance has no token.": "A instância não tem token.",
   "The message is empty or too long.": "A mensagem está vazia ou é longa demais.",
   "The server did not confirm the message; it may have been sent.": "O servidor não confirmou a mensagem; ela pode ter sido enviada.",

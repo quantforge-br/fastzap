@@ -23,6 +23,7 @@ the equivalent FastZap module, and intentional differences.
 | Deep links `whatsapp:` / wa.me | `deeplink.py` | `webview::deeplink` | |
 | Chat by number (`Ctrl+M`) | `open_chat.py`, `send_message_to_number_dialog.py` | `webview::deeplink` + `src/lib/chat/` | |
 | Paste as text and spreadsheet tables | `clipboard_table.py`, `web_view.py` | `webview::clipboard` | |
+| Paste images and files into the composer | Qt WebEngine paste in WhatsApp Web | Native webview paste on WhatsApp Web; `paste` event in `Conversation.svelte` + `evo_send_pasted` on Evolution Go | Evolution: queued with a thumbnail and sent on Send with an optional caption; a paste that also has text stays text |
 | Attach files by dragging | `web_view.py` | HTML drag-and-drop on WhatsApp Web (replayed from Tauri events on Linux, `webview/file_drop.rs`); Tauri events + `Conversation.svelte` on Evolution Go | Evolution: multiple files, removal before confirming, optional caption, and 100 MB limit per file; no automatic retry |
 | Context menu | `web_view.py` | `spellcheck::linux` (WebKitGTK `context-menu` signal) | Linux; removes navigation/open link/inspect and adds "Check spelling" and "Languages…"; default labels come from WebKit in the system language |
 | Custom CSS/JS | `features/customizations` | `customizations` + Advanced customizations page | same file tree; CSS is re-applied to open pages on save |

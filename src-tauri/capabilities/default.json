@@ -98,6 +98,7 @@
     "allow-evo-retry",
     "allow-evo-discard",
     "allow-evo-send-file",
+    "allow-evo-send-pasted",
     "allow-evo-react",
     "allow-evo-edit",
     "allow-evo-delete",

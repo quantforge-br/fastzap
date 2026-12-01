@@ -166,6 +166,9 @@ export const evolution = {
     invoke<void>("evo_send_text", { ...t, text, quote }),
   sendFile: (t: Target, caption: string, quote: string | null, path: string | null) =>
     invoke<boolean>("evo_send_file", { ...t, caption, quote, path }),
+  /** `data` is the pasted file's content in base64. */
+  sendPasted: (t: Target, caption: string, quote: string | null, name: string, data: string) =>
+    invoke<void>("evo_send_pasted", { ...t, caption, quote, name, data }),
   retry: (t: Target, id: string) => invoke<void>("evo_retry", { ...t, id }),
   discard: (t: Target, id: string) => invoke<void>("evo_discard", { ...t, id }),
   react: (t: Target, id: string, emoji: string) => invoke<void>("evo_react", { ...t, id, emoji }),
