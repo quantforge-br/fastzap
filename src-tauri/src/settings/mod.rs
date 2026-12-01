@@ -210,6 +210,9 @@ pub struct SystemSettings {
     pub max_accounts: u32,
     /// Extra engine flags kept from ZapZap's `QTWEBENGINE_CHROMIUM_FLAGS`.
     pub extra_engine_flags: String,
+    /// Off: WhatsApp Web accounts stay saved but are hidden and never loaded,
+    /// leaving only Evolution Go accounts in use.
+    pub whatsapp_web_enabled: bool,
 }
 
 impl Default for SystemSettings {
@@ -226,6 +229,7 @@ impl Default for SystemSettings {
             open_website_on_first_run: true,
             max_accounts: DEFAULT_MAX_ACCOUNTS,
             extra_engine_flags: String::new(),
+            whatsapp_web_enabled: true,
         }
     }
 }
@@ -542,6 +546,7 @@ mod tests {
         assert_eq!(s.appearance.theme, ThemeMode::Auto);
         assert!(!s.system.quit_on_close);
         assert_eq!(s.system.max_accounts, 5);
+        assert!(s.system.whatsapp_web_enabled);
         assert!(s.notifications.enabled && s.notifications.sound);
         assert_eq!(s.downloads.behavior, DownloadBehavior::Dialog);
         assert_eq!(s.downloads.multiple_download_permission, TriState::Ask);
@@ -559,6 +564,7 @@ mod tests {
         assert_eq!(s.appearance.theme, ThemeMode::Dark);
         assert!(s.appearance.sidebar);
         assert_eq!(s.system.max_accounts, 5);
+        assert!(s.system.whatsapp_web_enabled);
     }
 
     #[test]

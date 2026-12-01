@@ -13,4 +13,9 @@ interface_language: string, open_website_on_first_run: boolean, max_accounts: nu
 /**
  * Extra engine flags kept from ZapZap's `QTWEBENGINE_CHROMIUM_FLAGS`.
  */
-extra_engine_flags: string, };
+extra_engine_flags: string, 
+/**
+ * Off: WhatsApp Web accounts stay saved but are hidden and never loaded,
+ * leaving only Evolution Go accounts in use.
+ */
+whatsapp_web_enabled: boolean, };
