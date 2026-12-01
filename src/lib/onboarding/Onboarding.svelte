@@ -1,5 +1,6 @@
 <script lang="ts">
-  // First-run setup (ZapZap's InitialSetupDialog): six steps, saved on Finish.
+  // First-run setup (ZapZap's InitialSetupDialog plus the account modes),
+  // saved on Finish.
   import { onMount } from "svelte";
 
   import Row from "$lib/components/settings/Row.svelte";
@@ -11,11 +12,10 @@
   import { dictionaryLabel } from "$lib/spellcheck/format";
   import { patchSettings } from "$lib/stores/settings.svelte";
 
-  import { draftFrom, finishPatch } from "./draft";
+  import { draftFrom, finishPatch, stepsFor } from "./draft";
 
   let { settings, onclose }: { settings: Settings; onclose: () => void } = $props();
 
-  const STEPS = ["Basics", "Notifications", "Background", "Files", "Permissions", "Finish"];
   const APP_ID = "io.github.quantmind_br.fastzap";
   const FLATPAK_COMMAND = `flatpak override --user --filesystem=home ${APP_ID}`;
 
@@ -27,6 +27,8 @@
   let defaultDir = $state("");
   let copied = $state(false);
   let saving = $state(false);
+  const steps = $derived(stepsFor(draft));
+  const current = $derived(steps[step]?.id ?? "finish");
 
   onMount(() => {
     spellcheck.state().then((s) => (spell = s));
@@ -77,10 +79,10 @@
       <h1>{t("Welcome to FastZap")}</h1>
       <p class="muted">{t("Choose the essentials now. You can change everything later in Settings.")}</p>
       <ol>
-        {#each STEPS as name, i (name)}
+        {#each steps as item, i (item.id)}
           <li>
             <button class:current={i === step} aria-current={i === step ? "step" : undefined} onclick={() => (step = i)}>
-              <span class="index">{i + 1}</span>{t(name)}
+              <span class="index">{i + 1}</span>{t(item.label)}
             </button>
           </li>
         {/each}
@@ -89,7 +91,7 @@
 
     <div class="body">
       <div class="page">
-        {#if step === 0}
+        {#if current === "basics"}
           <h2>{t("Language and appearance")}</h2>
           <p class="muted">{t("Start with the interface language and a comfortable visual theme.")}</p>
           <Section title={t("Language")} description={t("Choose the interface language used by FastZap.")}>
@@ -113,7 +115,31 @@
               onchange={(v) => (draft.theme = v)}
             />
           </Section>
-        {:else if step === 1}
+        {:else if current === "accounts"}
+          <h2>{t("Accounts")}</h2>
+          <p class="muted">{t("Choose how FastZap connects to WhatsApp.")}</p>
+          <Section
+            title={t("WhatsApp Web")}
+            description={t("Each account opens the official WhatsApp Web page in its own isolated view.")}
+          >
+            <SwitchRow
+              title={t("Use WhatsApp Web")}
+              description={t(
+                "When off, WhatsApp Web accounts stay saved but are hidden and not loaded; only Evolution Go accounts are used.",
+              )}
+              checked={draft.whatsapp_web_enabled}
+              onchange={(v) => (draft.whatsapp_web_enabled = v)}
+            />
+          </Section>
+          <Section
+            title={t("Evolution Go")}
+            description={t("Use WhatsApp through your own Evolution Go server instead of WhatsApp Web.")}
+          >
+            <div class="info-box">
+              {t("Evolution Go accounts are added in Settings → Accounts after this setup.")}
+            </div>
+          </Section>
+        {:else if current === "notifications"}
           <h2>{t("Notifications and privacy")}</h2>
           <p class="muted">{t("Decide how much message information appears in native notification banners.")}</p>
           <Section title={t("Desktop notifications")} description={t("Choose whether FastZap may show desktop notifications.")}>
@@ -135,7 +161,7 @@
               />
             {/each}
           </Section>
-        {:else if step === 2}
+        {:else if current === "background"}
           <h2>{t("Background behavior")}</h2>
           <p class="muted">{t("Choose whether FastZap should stay available from the tray and start with your session.")}</p>
           <Section title={t("Tray icon")} description={t("Control tray icon visibility and unread counter.")}>
@@ -190,7 +216,7 @@
               onchange={(v) => (draft.start_background = v)}
             />
           </Section>
-        {:else if step === 3}
+        {:else if current === "files"}
           <h2>{t("Downloads and typing")}</h2>
           <p class="muted">{t("Choose where files are saved and enable spell checking when dictionaries are available.")}</p>
           <Section title={t("Downloads")} description={t("Choose where downloaded files are saved.")}>
@@ -213,7 +239,7 @@
               />
             </Section>
           {/if}
-        {:else if step === 4}
+        {:else if current === "permissions"}
           <h2>{t("Essential permissions")}</h2>
           <p class="muted">{t("Allow only the WhatsApp Web permissions you want to grant automatically.")}</p>
           <Section title={t("Permissions")} description={t("When an option is unchecked, FastZap will ask again in each session.")}>
@@ -255,7 +281,7 @@
         <button class="btn" onclick={skip}>{t("Skip setup")}</button>
         <span class="spacer"></span>
         <button class="btn" disabled={step === 0} onclick={() => step--}>{t("Back")}</button>
-        {#if step < STEPS.length - 1}
+        {#if step < steps.length - 1}
           <button class="btn primary" onclick={() => step++}>{t("Next")}</button>
         {:else}
           <button class="btn primary" disabled={saving} onclick={finish}>{t("Finish")}</button>

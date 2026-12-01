@@ -10,6 +10,8 @@
   they stop counting towards the account limit, "New account" opens the
   Evolution Go setup, and the settings pages that only configure WhatsApp Web
   (Permissions, Privacy and Network, Advanced Customizations) are hidden.
+- The first-run setup has an "Accounts" step to choose whether WhatsApp Web
+  is used, and no WhatsApp Web page is loaded before that setup ends.
 - Brazilian Portuguese translations for the new account, chat, dictionary and
   About messages.
 - Evolution Go messages that failed to send, or whose send is unknown, can be

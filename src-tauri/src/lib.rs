@@ -146,6 +146,9 @@ pub fn run() {
             let settings = state.settings.get();
             i18n::set_language(&settings.system.interface_language);
             app::window::create_main(handle)?;
+            state
+                .webviews
+                .set_setup_pending(!settings.onboarding.completed);
             state.webviews.sync(handle)?;
             evolution::sync(handle);
             spellcheck::provision(handle);

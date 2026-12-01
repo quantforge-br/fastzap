@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use tauri::webview::{NewWindowFeatures, NewWindowResponse, PageLoadEvent, WebviewBuilder};
@@ -66,6 +66,9 @@ pub struct WebviewManager {
     /// One mutex, so a script cannot be queued after its page drained.
     loads: Mutex<PageLoads>,
     syncing: Mutex<SyncState>,
+    /// Set while this launch's first-run setup is open: no WhatsApp Web page
+    /// loads before the user had the chance to turn that mode off.
+    setup_pending: AtomicBool,
 }
 
 /// `sync` runs one pass at a time: a call made meanwhile asks the running
@@ -154,6 +157,12 @@ impl WebviewManager {
         }
     }
 
+    /// Hold back or release the account webviews; takes effect on the next
+    /// [`Self::sync`].
+    pub fn set_setup_pending(&self, pending: bool) {
+        self.setup_pending.store(pending, Ordering::SeqCst);
+    }
+
     /// Create webviews for the enabled WhatsApp Web accounts in use and close
     /// the others.
     pub fn sync<R: Runtime>(&self, app: &AppHandle<R>) -> anyhow::Result<()> {
@@ -179,9 +188,10 @@ impl WebviewManager {
     fn sync_once<R: Runtime>(&self, app: &AppHandle<R>) -> anyhow::Result<()> {
         let state = app.state::<AppState>();
         let accounts = state.accounts_in_use()?;
+        let held = self.setup_pending.load(Ordering::SeqCst);
         let wanted: BTreeSet<i64> = accounts
             .iter()
-            .filter(|a| a.enabled && a.kind == AccountKind::WhatsappWeb)
+            .filter(|a| !held && a.enabled && a.kind == AccountKind::WhatsappWeb)
             .map(|a| a.id)
             .collect();
 

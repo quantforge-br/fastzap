@@ -130,8 +130,13 @@ pub fn on_settings_changed<R: Runtime>(app: &AppHandle<R>, old: &Settings, new: 
     if old.system.start_system != new.system.start_system {
         crate::autostart::sync(app, new.system.start_system);
     }
-    // The preference decides which accounts are in use.
-    if old.system.whatsapp_web_enabled != new.system.whatsapp_web_enabled {
+    // The first-run setup held the account pages back until its choices,
+    // such as turning WhatsApp Web off, were saved.
+    let setup_finished = !old.onboarding.completed && new.onboarding.completed;
+    if setup_finished {
+        webviews.set_setup_pending(false);
+    }
+    if setup_finished || old.system.whatsapp_web_enabled != new.system.whatsapp_web_enabled {
         if let Err(e) = emit_accounts(app) {
             log::warn!("failed to list accounts: {e}");
         }

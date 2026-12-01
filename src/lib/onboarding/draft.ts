@@ -2,6 +2,7 @@
 import type { Settings } from "$lib/ipc";
 
 export type Draft = {
+  whatsapp_web_enabled: boolean;
   interface_language: string;
   theme: Settings["appearance"]["theme"];
   notifications: Pick<Settings["notifications"], "enabled" | "show_photo" | "show_name" | "show_message" | "sound">;
@@ -23,6 +24,7 @@ export function draftFrom(s: Settings): Draft {
   const n = s.notifications;
   const g = s.permissions.auto_grant;
   return {
+    whatsapp_web_enabled: s.system.whatsapp_web_enabled,
     interface_language: s.system.interface_language,
     theme: s.appearance.theme,
     notifications: {
@@ -50,6 +52,21 @@ export function draftFrom(s: Settings): Draft {
   };
 }
 
+const STEPS = [
+  { id: "basics", label: "Basics" },
+  { id: "accounts", label: "Accounts" },
+  { id: "notifications", label: "Notifications" },
+  { id: "background", label: "Background" },
+  { id: "files", label: "Files" },
+  { id: "permissions", label: "Permissions" },
+  { id: "finish", label: "Finish" },
+] as const;
+
+/** The setup steps in order; permissions are only granted to WhatsApp Web. */
+export function stepsFor(d: Pick<Draft, "whatsapp_web_enabled">) {
+  return STEPS.filter((step) => step.id !== "permissions" || d.whatsapp_web_enabled);
+}
+
 /** The settings patch for Finish; without a tray icon closing must quit. */
 export function finishPatch(d: Draft): Record<string, unknown> {
   return {
@@ -59,6 +76,7 @@ export function finishPatch(d: Draft): Record<string, unknown> {
       confirm_on_close: d.confirm_on_close,
       start_system: d.start_system,
       start_background: d.start_background,
+      whatsapp_web_enabled: d.whatsapp_web_enabled,
     },
     appearance: { theme: d.theme, tray_icon: d.tray_icon, notification_counter: d.notification_counter },
     notifications: { ...d.notifications },
