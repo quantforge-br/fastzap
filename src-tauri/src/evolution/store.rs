@@ -14,7 +14,8 @@ use ts_rs::TS;
 use super::client::{ArchivedChat, Contact};
 use super::model::{
     Change, Details, Event, History, Message, MessageButton, MessageKind, PollVote, Receipt,
-    Status, audio_info, bare_jid, details, is_lid, is_phone, option_hash, quote_of_raw, shown,
+    Status, audio_info, bare_jid, details, is_lid, is_phone, media_message, option_hash,
+    quote_of_raw, shown,
 };
 
 pub type StoreResult<T> = Result<T, rusqlite::Error>;
@@ -1678,6 +1679,32 @@ fn learn_from_echo(conn: &Connection, change: &Change, out: &mut Applied) -> Sto
     Ok(())
 }
 
+/// The outbox copy of a media message has no media proto: take the one the
+/// server echoed, so the file can be downloaded again once our cached copy
+/// is gone.
+fn adopt_media_proto(conn: &Connection, echo: &Message) -> StoreResult<()> {
+    if !echo.from_me || media_message(&echo.raw).is_none() {
+        return Ok(());
+    }
+    let held: Option<String> = conn
+        .query_row(
+            "SELECT raw FROM messages WHERE chat = ?1 AND id = ?2 AND from_me = 1 AND revoked = 0",
+            params![echo.chat, echo.id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let has_proto = held
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .is_none_or(|raw| media_message(&raw).is_some());
+    if !has_proto {
+        conn.execute(
+            "UPDATE messages SET raw = ?3 WHERE chat = ?1 AND id = ?2",
+            params![echo.chat, echo.id, echo.raw.to_string()],
+        )?;
+    }
+    Ok(())
+}
+
 fn apply_change(
     conn: &Connection,
     change: &Change,
@@ -1730,6 +1757,7 @@ fn apply_change(
                     "UPDATE messages SET status = MAX(status, ?3) WHERE chat = ?1 AND id = ?2",
                     params![m.chat, m.id, status_rank(m.status)],
                 )?;
+                adopt_media_proto(conn, m)?;
                 return Ok(());
             }
             conn.execute(
@@ -3517,5 +3545,49 @@ CREATE TABLE IF NOT EXISTS meta (
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
         assert_eq!(version, 10);
+    }
+
+    #[test]
+    fn the_echo_of_a_sent_file_brings_the_proto_to_download_it_again() {
+        let store = ChatStore::in_memory().unwrap();
+        let pending = Message {
+            kind: MessageKind::Image,
+            file_name: "a.jpg".into(),
+            ..message("L1", 1, true, "caption")
+        };
+        store.apply(&[Change::New(pending)], true, None).unwrap();
+        assert!(media_message(&store.media(CHAT, "L1").unwrap().unwrap().0).is_none());
+        let proto = json!({"imageMessage": {"caption": "caption", "directPath": "/v/x",
+            "mediaKey": "a2V5", "mimetype": "image/jpeg"}});
+        let echo = Message {
+            kind: MessageKind::Image,
+            status: Status::Sent,
+            raw: proto.clone(),
+            ..message("L1", 1, true, "caption")
+        };
+        store
+            .apply(&[Change::New(echo.clone())], true, None)
+            .unwrap();
+        assert_eq!(store.media(CHAT, "L1").unwrap().unwrap().0, proto);
+        // A later copy does not replace a proto already held.
+        let other = Message {
+            raw: json!({"imageMessage": {"directPath": "/v/other"}}),
+            ..echo
+        };
+        store.apply(&[Change::New(other)], true, None).unwrap();
+        assert_eq!(store.media(CHAT, "L1").unwrap().unwrap().0, proto);
+        // A text echo leaves our copy as it is.
+        store
+            .apply(&[Change::New(message("T1", 2, true, "hi"))], true, None)
+            .unwrap();
+        let text = Message {
+            raw: json!({"extendedTextMessage": {"text": "hi"}}),
+            ..message("T1", 2, true, "hi")
+        };
+        store.apply(&[Change::New(text)], true, None).unwrap();
+        assert_eq!(
+            store.media(CHAT, "T1").unwrap().unwrap().0,
+            json!({"conversation": "hi"})
+        );
     }
 }
