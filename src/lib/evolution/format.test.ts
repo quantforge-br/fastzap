@@ -14,6 +14,7 @@ import {
   startsDay,
   startsGroup,
   statusIcon,
+  statusLabel,
   textParts,
 } from "./format";
 
@@ -199,5 +200,16 @@ describe("evolution chat formatting", () => {
       { text: " e @123" },
     ]);
     expect(textParts("oi @5521977776666")).toEqual([{ text: "oi @5521977776666" }]);
+  });
+
+  it("names the delivery states", () => {
+    expect((["pending", "unknown", "failed", "sent", "delivered", "read"] as const).map((s) => statusLabel(s, t))).toEqual([
+      "Sending",
+      "Not confirmed",
+      "Not sent",
+      "Sent",
+      "Delivered",
+      "Read",
+    ]);
   });
 });

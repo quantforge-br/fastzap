@@ -20,6 +20,7 @@
     startsDay,
     startsGroup,
     statusIcon,
+    statusLabel,
     textParts,
   } from "./format";
   import Icon, { type IconName } from "./Icon.svelte";
@@ -646,7 +647,7 @@
     {#if m.edited}<span>{t("edited")}</span>{/if}
     <span>{bubbleTime(m.ts, uiLocale())}</span>
     {#if m.from_me}
-      <span class="tick" class:read={m.status === "read"} class:bad={statusIcon(m.status) === "alert"} title={m.status}>
+      <span class="tick" class:read={m.status === "read"} class:bad={statusIcon(m.status) === "alert"} title={statusLabel(m.status, t)}>
         <Icon name={statusIcon(m.status)} size={16} />
       </span>
     {/if}
@@ -841,15 +842,17 @@
             <button class="react" aria-label={t("React")} onclick={() => toggleMenu(m.id, "react")}><Icon name="emoji" size={20} /></button>
           {/if}
           {#if m.reactions.length}
-            <span class="reactions">
-              {#each m.reactions as r (r.emoji)}<span class:own={r.mine}>{r.emoji}</span>{/each}
+            <span class="reactions" class:own={m.reactions.some((r) => r.mine)}>
+              {#each m.reactions as r (r.emoji)}<span>{r.emoji}</span>{/each}
               {#if m.reactions.reduce((n, r) => n + r.count, 0) > 1}<span class="count">{m.reactions.reduce((n, r) => n + r.count, 0)}</span>{/if}
             </span>
           {/if}
           {#if menu?.id === m.id && menu.kind === "react"}
             <div class="menu tray" role="menu">
               {#each QUICK_REACTIONS as emoji (emoji)}
-                <button role="menuitem" onclick={() => act(() => evolution.react(target, m.id, emoji))}>{emoji}</button>
+                {@const mine = m.reactions.some((r) => r.mine && r.emoji === emoji)}
+                <!-- Choosing our own reaction again takes it back. -->
+                <button role="menuitem" class:on={mine} onclick={() => act(() => evolution.react(target, m.id, mine ? "" : emoji))}>{emoji}</button>
               {/each}
               {#if m.reactions.some((r) => r.mine)}
                 <button role="menuitem" title={t("Remove reaction")} onclick={() => act(() => evolution.react(target, m.id, ""))}>
@@ -1622,6 +1625,13 @@
   .reactions .count {
     color: var(--wa-secondary);
     font-size: 12px;
+  }
+  /* We reacted too. */
+  .reactions.own {
+    background: var(--wa-chip-on);
+  }
+  .menu.tray button.on {
+    background: var(--wa-active);
   }
   .menu {
     position: absolute;

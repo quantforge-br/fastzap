@@ -209,6 +209,18 @@ export function textParts(text: string, mentions: { jid: string; name: string }[
   return out;
 }
 
+/** What a delivery state of our own messages is called. */
+export function statusLabel(status: Status, t: Translate): string {
+  return {
+    pending: t("Sending"),
+    unknown: t("Not confirmed"),
+    failed: t("Not sent"),
+    sent: t("Sent"),
+    delivered: t("Delivered"),
+    read: t("Read"),
+  }[status];
+}
+
 // Sender name colors in groups, as WhatsApp gives each member one.
 const SENDER_COLORS = ["#06cf9c", "#d88deb", "#fc9775", "#53bdeb", "#ffd279", "#a5b337", "#ff72a1", "#7f66ff"];
 

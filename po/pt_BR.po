@@ -6356,6 +6356,30 @@ msgstr "Encaminhada com frequência"
 msgid "Forwarded"
 msgstr "Encaminhada"
 
+#: src/lib/evolution/format.ts
+msgid "Sending"
+msgstr "Enviando"
+
+#: src/lib/evolution/format.ts
+msgid "Not confirmed"
+msgstr "Não confirmada"
+
+#: src/lib/evolution/format.ts
+msgid "Not sent"
+msgstr "Não enviada"
+
+#: src/lib/evolution/format.ts
+msgid "Sent"
+msgstr "Enviada"
+
+#: src/lib/evolution/format.ts
+msgid "Delivered"
+msgstr "Entregue"
+
+#: src/lib/evolution/format.ts
+msgid "Read"
+msgstr "Lida"
+
 #~ msgid ""
 #~ "Show only chat avatars at a fixed width. Resizing is unavailable while "
 #~ "enabled."

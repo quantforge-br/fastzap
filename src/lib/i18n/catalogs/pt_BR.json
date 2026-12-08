@@ -1335,7 +1335,13 @@
   "Only messages that were not sent can be sent again.": "Só mensagens que não foram enviadas podem ser enviadas de novo.",
   "The file of this message is gone; attach it again.": "O arquivo desta mensagem não está mais aqui; anexe-o de novo.",
   "Forwarded many times": "Encaminhada com frequência",
-  "Forwarded": "Encaminhada"
+  "Forwarded": "Encaminhada",
+  "Sending": "Enviando",
+  "Not confirmed": "Não confirmada",
+  "Not sent": "Não enviada",
+  "Sent": "Enviada",
+  "Delivered": "Entregue",
+  "Read": "Lida"
  },
  "plurals": {
   "{count} crash report": [

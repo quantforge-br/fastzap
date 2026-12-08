@@ -272,6 +272,9 @@
   is gone.
 - An edit that arrives after its Evolution Go message was deleted no longer
   puts text back into the deleted message.
+- An Evolution Go reaction of ours is highlighted, and choosing it again
+  takes it back; the tick's tooltip names the delivery state instead of
+  showing its internal name.
 - A vote in an Evolution Go poll, and an answer to an event's invitation, no
   longer appear in the chat as an "Unsupported message", raise its unread
   count or notify. Stores migrate to schema 10, which removes the ones
