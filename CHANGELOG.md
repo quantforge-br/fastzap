@@ -39,6 +39,8 @@
 - "Send again" works for Evolution Go files, contacts and polls that failed
   to send or were never confirmed, not only for text: a file is sent from
   the copy kept as its media cache (`evo_retry`).
+- An Evolution Go chat keeps what was typed and not sent while the app runs:
+  switching chats or accounts no longer clears the composer.
 - WhatsApp Web is optional: "Use WhatsApp Web" in Settings → Accounts
   (`system.whatsapp_web_enabled`, on by default) turns the mode off. Its
   accounts stay saved with their sessions but are hidden and never loaded,

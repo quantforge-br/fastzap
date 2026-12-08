@@ -9,6 +9,7 @@
   import Avatar from "./Avatar.svelte";
   import ContactCard from "./ContactCard.svelte";
   import ContactDialog from "./ContactDialog.svelte";
+  import { draftOf, saveDraft } from "./drafts";
   import EventCard from "./EventCard.svelte";
   import {
     bubbleTime,
@@ -169,7 +170,7 @@
       exhausted = false;
       replyTo = null;
       editing = null;
-      draft = "";
+      draft = draftOf(accountId, jid);
       setAttachments([]);
       dragging = false;
       lightbox = null;
@@ -200,7 +201,12 @@
       });
     evolution.markRead({ accountId, chat: jid }).catch(() => {});
     const opened = { accountId, chat: jid };
-    return () => stopTyping(opened);
+    return () => {
+      // What was typed and not sent waits for the chat to be opened again;
+      // the text of an edit under way is not a draft.
+      saveDraft(opened.accountId, opened.chat, editing ? "" : draft);
+      stopTyping(opened);
+    };
   });
 
   // Live changes of the chat shown: reload the newest page and merge it. A
