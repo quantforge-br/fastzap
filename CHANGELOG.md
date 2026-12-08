@@ -28,6 +28,9 @@
   the message when clicked, as tapping them on the phone does
   (`evo_button_reply`, `POST /message/buttonreply`); `MessageButton.reply`
   carries the id that answers each one.
+- Evolution Go business lists show their section titles and row
+  descriptions, and a copy-code button copies its code instead of showing it
+  in the label (`MessageButton.section`, `description`, `copy`).
 - "Send again" works for Evolution Go files, contacts and polls that failed
   to send or were never confirmed, not only for text: a file is sent from
   the copy kept as its media cache (`evo_retry`).

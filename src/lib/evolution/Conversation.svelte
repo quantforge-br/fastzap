@@ -808,14 +808,22 @@
               {#if m.buttons.length}
                 <div class="buttons">
                   {#each m.buttons as b, i (i)}
+                    {#if b.section && b.section !== m.buttons[i - 1]?.section}
+                      <strong class="section">{b.section}</strong>
+                    {/if}
                     {#if b.url}
                       <a href={b.url} onclick={(e) => openLink(e, b.url)}><Icon name="external" size={18} />{b.text}</a>
+                    {:else if b.copy}
+                      <button title={b.copy} onclick={() => act(() => navigator.clipboard.writeText(b.copy))}>
+                        <Icon name="copy" size={18} />{b.text}
+                      </button>
                     {:else if b.reply && !m.from_me}
                       <button disabled={!online || answering} onclick={() => answer(m, i)}>
-                        <Icon name="reply" size={18} />{b.text}
+                        <Icon name="reply" size={18} />
+                        <span class="row-text">{b.text}{#if b.description}<small>{b.description}</small>{/if}</span>
                       </button>
                     {:else}
-                      <span>{b.text}</span>
+                      <span><span class="row-text">{b.text}{#if b.description}<small>{b.description}</small>{/if}</span></span>
                     {/if}
                   {/each}
                 </div>
@@ -1531,6 +1539,23 @@
   .buttons a:hover,
   .buttons button:hover:not(:disabled) {
     text-decoration: underline;
+  }
+  .buttons .section {
+    justify-content: flex-start;
+    padding: 9px 2px 4px;
+    color: var(--wa-green);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+  }
+  .row-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .row-text small {
+    color: var(--wa-secondary);
+    font-size: 12.5px;
   }
   .reactions {
     position: absolute;

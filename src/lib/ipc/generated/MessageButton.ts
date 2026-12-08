@@ -2,8 +2,8 @@
 import type { ButtonReply } from "./ButtonReply";
 
 /**
- * A button or list row shown under a business message. Links open and
- * quick replies answer; the rest are labels.
+ * A button or list row shown under a business message. Links open, quick
+ * replies answer and codes are copied; the rest are labels.
  */
 export type MessageButton = { text: string, 
 /**
@@ -13,4 +13,16 @@ url: string,
 /**
  * Set when choosing the button answers the message.
  */
-reply: ButtonReply | null, };
+reply: ButtonReply | null, 
+/**
+ * The code the button copies (a coupon, a one-time password).
+ */
+copy: string, 
+/**
+ * What a list row says under its title.
+ */
+description: string, 
+/**
+ * Title of the list section the row is in.
+ */
+section: string, };

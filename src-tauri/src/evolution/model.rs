@@ -182,8 +182,8 @@ pub struct ButtonReply {
     pub index: u32,
 }
 
-/// A button or list row shown under a business message. Links open and
-/// quick replies answer; the rest are labels.
+/// A button or list row shown under a business message. Links open, quick
+/// replies answer and codes are copied; the rest are labels.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct MessageButton {
@@ -193,6 +193,15 @@ pub struct MessageButton {
     /// Set when choosing the button answers the message.
     #[serde(default)]
     pub reply: Option<ButtonReply>,
+    /// The code the button copies (a coupon, a one-time password).
+    #[serde(default)]
+    pub copy: String,
+    /// What a list row says under its title.
+    #[serde(default)]
+    pub description: String,
+    /// Title of the list section the row is in.
+    #[serde(default)]
+    pub section: String,
 }
 
 /// A phone number of a shared contact.
@@ -649,7 +658,10 @@ fn flow_button(item: &Value) -> Option<MessageButton> {
     }
     match str_at(&params, "copy_code") {
         "" => button(label, str_at(&params, "url")),
-        code => button(&format!("{label}: {code}"), ""),
+        code => button(label, "").map(|button| MessageButton {
+            copy: code.to_owned(),
+            ..button
+        }),
     }
 }
 
@@ -867,9 +879,19 @@ fn content(message: &Value) -> Content<'_> {
         ]);
         return Content {
             buttons: items(inner, "sections")
-                .flat_map(|s| items(s, "rows"))
-                .filter_map(|r| {
-                    reply_button(str_at(r, "title"), ReplyKind::List, str_at(r, "rowID"), 0)
+                .flat_map(|section| items(section, "rows").map(move |row| (section, row)))
+                .filter_map(|(section, row)| {
+                    let button = reply_button(
+                        str_at(row, "title"),
+                        ReplyKind::List,
+                        str_at(row, "rowID"),
+                        0,
+                    )?;
+                    Some(MessageButton {
+                        description: str_at(row, "description").trim().to_owned(),
+                        section: str_at(section, "title").trim().to_owned(),
+                        ..button
+                    })
                 })
                 .collect(),
             ..Content::new(MessageKind::Text, body, inner)
@@ -1686,7 +1708,7 @@ mod tests {
             buttons(&m),
             [
                 ("Start", "https://wa.me/x"),
-                ("Copy code: SAVE10", ""),
+                ("Copy code", ""),
                 ("Not now", ""),
                 ("Trap", "")
             ]
@@ -1695,6 +1717,9 @@ mod tests {
             replies(&m),
             [None, None, Some((ReplyKind::Interactive, "n", 0)), None]
         );
+        // The code is copied, not shown in the label.
+        let codes: Vec<_> = m.buttons.iter().map(|b| b.copy.as_str()).collect();
+        assert_eq!(codes, ["", "SAVE10", "", ""]);
         assert_eq!(media_message(&m.raw), None);
 
         let image = json!({"URL": "https://mmg.whatsapp.net/x", "directPath": "/v/x",
@@ -1750,10 +1775,18 @@ mod tests {
         );
 
         let m = new_message(json!({"listMessage": {"description": "Pick a day",
-            "buttonText": "Days", "sections": [{"rows": [{"title": "Mon", "rowID": "1"},
-            {"title": "Tue", "rowID": "2"}]}]}}));
+            "buttonText": "Days", "sections": [
+                {"title": "This week", "rows": [
+                    {"title": "Mon", "rowID": "1", "description": " Morning only "}]},
+                {"rows": [{"title": "Tue", "rowID": "2"}]}]}}));
         assert_eq!((m.kind, m.body.as_str()), (MessageKind::Text, "Pick a day"));
         assert_eq!(buttons(&m), [("Mon", ""), ("Tue", "")]);
+        let rows: Vec<_> = m
+            .buttons
+            .iter()
+            .map(|b| (b.section.as_str(), b.description.as_str()))
+            .collect();
+        assert_eq!(rows, [("This week", "Morning only"), ("", "")]);
         assert_eq!(
             replies(&m),
             [
