@@ -3,6 +3,7 @@
 
   import { t, uiLocale } from "$lib/i18n/index.svelte";
   import type { ChatMessage } from "$lib/ipc";
+  import { store as settingsStore } from "$lib/stores/settings.svelte";
 
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
@@ -152,6 +153,7 @@
     <audio
       bind:this={audio}
       {src}
+      muted={settingsStore.settings?.system.audio_muted ?? false}
       preload="metadata"
       bind:paused
       bind:currentTime

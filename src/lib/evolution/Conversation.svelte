@@ -5,6 +5,7 @@
 
   import { t, uiLocale } from "$lib/i18n/index.svelte";
   import { errorMessage, evolution, type ChatMessage, type ChatSummary, type Contact } from "$lib/ipc";
+  import { store as settingsStore } from "$lib/stores/settings.svelte";
 
   import Avatar from "./Avatar.svelte";
   import ContactCard from "./ContactCard.svelte";
@@ -650,6 +651,8 @@
   const RESENDABLE = new Set<ChatMessage["kind"]>(["text", "image", "video", "audio", "document", "contact", "poll"]);
   // WhatsApp's score for "forwarded many times".
   const FORWARDED_MANY = 5;
+  // The app-wide mute also silences media played here.
+  const muted = $derived(settingsStore.settings?.system.audio_muted ?? false);
   const KIND_ICONS: Partial<Record<ChatMessage["kind"], IconName>> = {
     location: "location",
     contact: "person",
@@ -758,7 +761,7 @@
                 {#if media[m.id]}
                   <div class="frame">
                     <!-- svelte-ignore a11y_media_has_caption -->
-                    <video controls src={media[m.id]}></video>
+                    <video controls muted={muted} src={media[m.id]}></video>
                   </div>
                 {:else}
                   <button class="placeholder" onclick={() => loadMedia(m)} aria-label={kindLabel(m.kind, t)}>

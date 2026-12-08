@@ -53,6 +53,8 @@
   the native chat.
 - Evolution Go notifications of a chat are withdrawn when the chat is read
   (Linux).
+- The app-wide mute silences the voice messages and videos played in the
+  Evolution Go native chat.
 - WhatsApp Web is optional: "Use WhatsApp Web" in Settings → Accounts
   (`system.whatsapp_web_enabled`, on by default) turns the mode off. Its
   accounts stay saved with their sessions but are hidden and never loaded,
