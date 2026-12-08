@@ -6348,6 +6348,26 @@ msgstr "Só mensagens que não foram enviadas podem ser enviadas de novo."
 msgid "The file of this message is gone; attach it again."
 msgstr "O arquivo desta mensagem não está mais aqui; anexe-o de novo."
 
+#: src/lib/evolution/ChatView.svelte
+msgid "Unlink WhatsApp?"
+msgstr "Desvincular o WhatsApp?"
+
+#: src/lib/evolution/ChatView.svelte
+msgid ""
+"FastZap stops receiving this number's messages until it is linked again. "
+"The chats stored here are kept."
+msgstr ""
+"O FastZap deixa de receber as mensagens deste número até ele ser vinculado "
+"de novo. As conversas guardadas aqui são mantidas."
+
+#: src/lib/evolution/ChatView.svelte
+msgid "Unlink"
+msgstr "Desvincular"
+
+#: src/lib/evolution/ChatView.svelte
+msgid "Unlink WhatsApp"
+msgstr "Desvincular o WhatsApp"
+
 #: src/lib/evolution/Conversation.svelte
 msgid "Forwarded many times"
 msgstr "Encaminhada com frequência"

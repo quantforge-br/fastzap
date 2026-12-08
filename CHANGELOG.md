@@ -41,6 +41,9 @@
   the copy kept as its media cache (`evo_retry`).
 - An Evolution Go chat keeps what was typed and not sent while the app runs:
   switching chats or accounts no longer clears the composer.
+- "Unlink WhatsApp" in the Evolution Go chat list menu logs the number out
+  of the instance after a confirmation (`evo_logout` had no caller); the
+  stored chats are kept.
 - `whatsapp:` and `wa.me` links to a phone number open that chat in the
   active Evolution Go account, or in the first one when there is no WhatsApp
   Web account, with the link's message in the composer; "chat by number"

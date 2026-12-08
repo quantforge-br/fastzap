@@ -1,8 +1,19 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
 
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { t, uiLocale } from "$lib/i18n/index.svelte";
-  import { evolution, events, on, type Account, type ChatSummary, type Connection, type EvolutionEvent, type QrCode } from "$lib/ipc";
+  import {
+    errorMessage,
+    evolution,
+    events,
+    on,
+    type Account,
+    type ChatSummary,
+    type Connection,
+    type EvolutionEvent,
+    type QrCode,
+  } from "$lib/ipc";
 
   import Avatar from "./Avatar.svelte";
   import Conversation from "./Conversation.svelte";
@@ -60,6 +71,8 @@
   let newChat = $state("");
   let newChatInput = $state<HTMLInputElement>();
   let draftVersion = $state(0);
+  let unlinking = $state(false);
+  let failure = $state("");
   const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   const accountId = $derived(account.id);
@@ -230,8 +243,18 @@
   // Escape closes the chat, as in WhatsApp Web; a dialog or the composer
   // that handled the key already stopped it.
   function onWindowKeydown(e: KeyboardEvent) {
-    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (e.key !== "Escape" || e.defaultPrevented || unlinking) return;
     if (closeTop()) e.preventDefault();
+  }
+
+  async function unlink() {
+    unlinking = false;
+    failure = "";
+    try {
+      await evolution.logout(accountId);
+    } catch (e) {
+      failure = errorMessage(e);
+    }
   }
 
   onMount(() => {
@@ -247,6 +270,17 @@
 </script>
 
 <svelte:window onclick={onWindowClick} onkeydown={onWindowKeydown} />
+
+{#if unlinking}
+  <ConfirmDialog
+    title={t("Unlink WhatsApp?")}
+    message={t("FastZap stops receiving this number's messages until it is linked again. The chats stored here are kept.")}
+    confirmLabel={t("Unlink")}
+    danger
+    onconfirm={unlink}
+    oncancel={() => (unlinking = false)}
+  />
+{/if}
 
 {#if !linked}
   <PairingPanel {accountId} {connection} {qr} />
@@ -293,6 +327,9 @@
                   <button role="menuitem" onclick={() => ((menuOpen = false), evolution.reconnect(accountId).catch(() => {}))}>
                     {t("Reconnect")}
                   </button>
+                  <button role="menuitem" class="danger" onclick={() => ((menuOpen = false), (unlinking = true))}>
+                    {t("Unlink WhatsApp")}
+                  </button>
                 </div>
               {/if}
             </div>
@@ -301,6 +338,7 @@
             </button>
           {/if}
         </header>
+        {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
         {#if !online}
           <div class="banner" role="status">
             <span>{connectionText(connection, t)}</span>
@@ -574,6 +612,14 @@
   }
   .menu button:hover {
     background: var(--wa-hover);
+  }
+  .menu .danger,
+  .failure {
+    color: var(--wa-danger);
+  }
+  .failure {
+    margin: 0 16px 8px;
+    font-size: 13px;
   }
   .banner {
     display: flex;
