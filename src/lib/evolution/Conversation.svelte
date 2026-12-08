@@ -4,10 +4,11 @@
   import { onMount, tick, untrack } from "svelte";
 
   import { t, uiLocale } from "$lib/i18n/index.svelte";
-  import { errorMessage, evolution, type ChatMessage, type ChatSummary } from "$lib/ipc";
+  import { errorMessage, evolution, type ChatMessage, type ChatSummary, type Contact } from "$lib/ipc";
 
   import Avatar from "./Avatar.svelte";
   import ContactCard from "./ContactCard.svelte";
+  import ContactDialog from "./ContactDialog.svelte";
   import EventCard from "./EventCard.svelte";
   import {
     bubbleTime,
@@ -25,6 +26,8 @@
   import LocationCard from "./LocationCard.svelte";
   import { fileBase64, MAX_UPLOAD_BYTES, pastedFiles, pastedName } from "./paste";
   import PollCard from "./PollCard.svelte";
+  import PollDialog from "./PollDialog.svelte";
+  import { jidNumber } from "./special";
   import VoiceMessage from "./VoiceMessage.svelte";
   import { nextAudio } from "./voice";
 
@@ -74,6 +77,9 @@
   let menu = $state<{ id: string; kind: "actions" | "react" } | null>(null);
   let chatMenu = $state(false);
   let emojiPicker = $state(false);
+  let attachMenu = $state(false);
+  /** What the attach menu is writing: a poll, or the contacts to share. */
+  let dialog = $state<"poll" | "contact" | null>(null);
   let media = $state<Record<string, string>>({});
   let lightbox = $state<ChatMessage | null>(null);
   let failure = $state("");
@@ -169,6 +175,8 @@
       menu = null;
       chatMenu = false;
       emojiPicker = false;
+      attachMenu = false;
+      dialog = null;
       polled.clear();
       atBottom = true;
       media = {};
@@ -346,6 +354,41 @@
     }
   }
 
+  function openDialog(kind: "poll" | "contact") {
+    attachMenu = false;
+    emojiPicker = false;
+    dialog = kind;
+  }
+
+  async function sendPoll(question: string, options: string[], multiple: boolean) {
+    dialog = null;
+    failure = "";
+    await scrollToBottom();
+    try {
+      await evolution.sendPoll(target, question, options, multiple);
+    } catch (e) {
+      failure = errorMessage(e);
+    }
+  }
+
+  // The server takes one contact per message.
+  async function sendContacts(contacts: Contact[]) {
+    const to = target;
+    const quote = replyTo?.id ?? null;
+    dialog = null;
+    replyTo = null;
+    failure = "";
+    await scrollToBottom();
+    try {
+      for (const [i, contact] of contacts.entries()) {
+        if (disposed || to !== target) break;
+        await evolution.sendContact(to, contact.name, jidNumber(contact.jid), i === 0 ? quote : null);
+      }
+    } catch (e) {
+      if (!disposed && to === target) failure = errorMessage(e);
+    }
+  }
+
   async function vote(m: ChatMessage, options: string[]) {
     failure = "";
     try {
@@ -373,6 +416,7 @@
   }
 
   async function attach() {
+    attachMenu = false;
     if (!online || editing || sendingFiles) return;
     const to = target;
     const caption = draft.trim();
@@ -488,6 +532,7 @@
     if (menu && !target.closest?.(".menu, .more, .react")) menu = null;
     if (chatMenu && !target.closest?.(".chat-menu")) chatMenu = false;
     if (emojiPicker && !target.closest?.(".picker, .emoji-btn")) emojiPicker = false;
+    if (attachMenu && !target.closest?.(".attach")) attachMenu = false;
   }
 
   function onWindowKeydown(e: KeyboardEvent) {
@@ -848,9 +893,25 @@
           </div>
         {/if}
         <div class="compose">
-          <button class="icon" title={t("Attach file")} aria-label={t("Attach file")} disabled={!online || !!editing || sendingFiles || attachments.length > 0} onclick={attach}>
-            <Icon name="attach" />
-          </button>
+          <div class="attach">
+            <button
+              class="icon"
+              title={t("Attach")}
+              aria-label={t("Attach")}
+              aria-expanded={attachMenu}
+              disabled={!online || !!editing || sendingFiles || attachments.length > 0}
+              onclick={() => (attachMenu = !attachMenu)}
+            >
+              <Icon name="attach" />
+            </button>
+            {#if attachMenu}
+              <div class="menu up" role="menu">
+                <button role="menuitem" onclick={attach}><Icon name="document" size={20} />{t("Attach file")}</button>
+                <button role="menuitem" onclick={() => openDialog("contact")}><Icon name="person" size={20} />{t("Contact")}</button>
+                <button role="menuitem" onclick={() => openDialog("poll")}><Icon name="poll" size={20} />{t("Poll")}</button>
+              </div>
+            {/if}
+          </div>
           <button
             class="icon emoji-btn"
             aria-label={t("Emoji")}
@@ -882,6 +943,11 @@
       </div>
     </footer>
   </div>
+  {#if dialog === "poll"}
+    <PollDialog onsend={sendPoll} onclose={() => (dialog = null)} />
+  {:else if dialog === "contact"}
+    <ContactDialog {accountId} onsend={sendContacts} onclose={() => (dialog = null)} />
+  {/if}
 </section>
 
 {#if lightbox && media[lightbox.id]}
@@ -1474,6 +1540,19 @@
   }
   .menu.right {
     top: 44px;
+  }
+  .attach {
+    position: relative;
+  }
+  .menu.up {
+    top: auto;
+    bottom: 48px;
+    left: 0;
+  }
+  .menu.up button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
   }
   .menu.tray {
     top: -46px;

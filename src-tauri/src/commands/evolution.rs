@@ -15,9 +15,12 @@ use super::CommandResult;
 use crate::accounts::{Account, AccountKind, AccountPatch, EvolutionConfig, NewAccount};
 use crate::app::{effects, state::AppState};
 use crate::evolution::client::{
-    self, AdminKey, Client, InstanceSummary, InstanceToken, MediaKind, MediaUpload, QrCode, Quote,
+    self, AdminKey, Client, Contact, InstanceSummary, InstanceToken, MediaKind, MediaUpload,
+    QrCode, Quote,
 };
-use crate::evolution::model::{Change, Details, Message, MessageKind, QuoteRef, Status, bare_jid};
+use crate::evolution::model::{
+    self, Change, Details, Message, MessageKind, QuoteRef, Status, bare_jid,
+};
 use crate::evolution::store::{self, ChatMessage, ChatSummary, MessageAnchor};
 use crate::evolution::{self as evo, Connection, Evolution, Session};
 use crate::i18n::tr;
@@ -26,6 +29,11 @@ use crate::upload::{MAX_UPLOAD, UploadError, mime_for, read_upload};
 
 const MAX_TEXT: usize = 65_536;
 const PAGE_MAX: u32 = 200;
+/// WhatsApp's limits for a poll.
+const MAX_POLL_OPTIONS: usize = 12;
+const MAX_POLL_QUESTION: usize = 255;
+const MAX_POLL_OPTION: usize = 100;
+const MAX_CONTACT_NAME: usize = 100;
 
 fn session(app: &AppHandle, account_id: i64) -> CommandResult<Arc<Session>> {
     app.state::<Evolution>()
@@ -442,6 +450,15 @@ fn pending_message(
     }
 }
 
+/// Our copy of a card being sent: `raw` is its proto, as the server will
+/// echo it, so it shows like a received one.
+fn pending_card(chat: &str, kind: MessageKind, body: &str, raw: serde_json::Value) -> Message {
+    Message {
+        raw,
+        ..pending_message(chat, kind, body, "", "")
+    }
+}
+
 /// Record the outcome of a send. A timeout is `Unknown`: it may have gone
 /// out, so it is never retried automatically.
 fn finish_send(
@@ -727,6 +744,116 @@ async fn send_upload(
         .send_media(&session.token, chat, upload, &local, sent_quote.as_ref())
         .await;
     finish_send(app, session, chat, &local, result)
+}
+
+/// `text` on one line, without control characters.
+fn one_line(text: &str) -> String {
+    let line: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    line.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The phone's address book, for sharing a contact.
+#[tauri::command]
+pub fn evo_contacts(app: AppHandle, account_id: i64) -> CommandResult<Vec<Contact>> {
+    Ok(session(&app, account_id)?.store.contacts()?)
+}
+
+/// Share a contact: its name and phone number with country code.
+#[tauri::command]
+pub async fn evo_send_contact(
+    app: AppHandle,
+    account_id: i64,
+    chat: String,
+    name: String,
+    phone: String,
+    quote: Option<String>,
+) -> CommandResult<()> {
+    let name = one_line(&name);
+    let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
+    if name.is_empty() || name.chars().count() > MAX_CONTACT_NAME {
+        return Err(tr("Enter the contact's name.").into());
+    }
+    if !(7..=15).contains(&digits.len()) {
+        return Err(tr("Enter the phone number with country code.").into());
+    }
+    let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
+    let quote = quote_for(&session, &chat, quote.as_deref())?;
+    let sent_quote = quote.as_ref().map(client_quote);
+    let raw = serde_json::json!({"contactMessage": {
+        "displayName": name,
+        "vcard": model::vcard(&name, &digits),
+    }});
+    let message = pending_card(&chat, MessageKind::Contact, &name, raw);
+    let local = message.id.clone();
+    insert_pending(&app, &session, message, quote)?;
+    let result = session
+        .client
+        .send_contact(
+            &session.token,
+            &chat,
+            &name,
+            &digits,
+            &local,
+            sent_quote.as_ref(),
+        )
+        .await;
+    finish_send(&app, &session, &chat, &local, result)
+}
+
+/// The question and options of a poll as they are sent, or why they cannot
+/// be.
+fn poll_draft(question: &str, options: &[String]) -> CommandResult<(String, Vec<String>)> {
+    let question = one_line(question);
+    if question.is_empty() || question.chars().count() > MAX_POLL_QUESTION {
+        return Err(tr("Enter the poll's question.").into());
+    }
+    let mut unique: Vec<String> = Vec::new();
+    for option in options.iter().map(|o| one_line(o)) {
+        if option.chars().count() > MAX_POLL_OPTION {
+            return Err(tr("A poll option is too long.").into());
+        }
+        if !option.is_empty() && !unique.contains(&option) {
+            unique.push(option);
+        }
+    }
+    if !(2..=MAX_POLL_OPTIONS).contains(&unique.len()) {
+        return Err(tr("A poll needs 2 to 12 different options.").into());
+    }
+    Ok((question, unique))
+}
+
+/// Create a poll; `multiple` lets a voter choose several options.
+#[tauri::command]
+pub async fn evo_send_poll(
+    app: AppHandle,
+    account_id: i64,
+    chat: String,
+    question: String,
+    options: Vec<String>,
+    multiple: bool,
+) -> CommandResult<()> {
+    let (question, options) = poll_draft(&question, &options)?;
+    let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
+    let raw = serde_json::json!({"pollCreationMessageV3": {
+        "name": question,
+        "options": options.iter().map(|o| serde_json::json!({"optionName": o})).collect::<Vec<_>>(),
+        "selectableOptionsCount": u8::from(!multiple),
+    }});
+    let message = pending_card(&chat, MessageKind::Poll, &question, raw);
+    let local = message.id.clone();
+    insert_pending(&app, &session, message, None)?;
+    let result = session
+        .client
+        .send_poll(&session.token, &chat, &question, &options, multiple, &local)
+        .await;
+    finish_send(&app, &session, &chat, &local, result)
 }
 
 /// A route only newer servers have answered 404.
@@ -1211,5 +1338,53 @@ mod tests {
 
         let (mime, bytes) = decode_media_data("aGk", "image/png").unwrap();
         assert_eq!((mime, bytes), ("image/png".to_owned(), b"hi".to_vec()));
+    }
+
+    fn strings(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| (*item).to_owned()).collect()
+    }
+
+    #[test]
+    fn polls_need_a_question_and_two_to_twelve_different_options() {
+        let (question, options) = poll_draft(
+            "  Lunch\n today? ",
+            &strings(&[" Yes ", "", "No", "Yes", "\t"]),
+        )
+        .unwrap();
+        assert_eq!(question, "Lunch today?");
+        assert_eq!(options, ["Yes", "No"]);
+
+        let err = |question: &str, options: &[&str]| {
+            poll_draft(question, &strings(options)).unwrap_err().message
+        };
+        assert_eq!(err(" ", &["Yes", "No"]), tr("Enter the poll's question."));
+        assert_eq!(
+            err(&"q".repeat(MAX_POLL_QUESTION + 1), &["Yes", "No"]),
+            tr("Enter the poll's question.")
+        );
+        // Options that only differ in spacing are one.
+        for options in [&["Yes"][..], &["Yes", " Yes "], &[]] {
+            assert_eq!(
+                err("Lunch?", options),
+                tr("A poll needs 2 to 12 different options.")
+            );
+        }
+        let many: Vec<String> = (0..=MAX_POLL_OPTIONS).map(|n| n.to_string()).collect();
+        assert_eq!(
+            poll_draft("Lunch?", &many).unwrap_err().message,
+            tr("A poll needs 2 to 12 different options.")
+        );
+        assert!(poll_draft("Lunch?", &many[1..]).is_ok());
+        assert_eq!(
+            err("Lunch?", &["Yes", &"o".repeat(MAX_POLL_OPTION + 1)]),
+            tr("A poll option is too long.")
+        );
+    }
+
+    #[test]
+    fn shared_names_stay_on_one_line() {
+        // A line break would start a new vCard property on the server.
+        assert_eq!(one_line(" Ana\r\nTEL:1 \u{7}Silva "), "Ana TEL:1 Silva");
+        assert_eq!(one_line("\n"), "");
     }
 }

@@ -655,6 +655,14 @@ fn shared_contact(display_name: &str, vcard: &str) -> SharedContact {
     contact
 }
 
+/// The vCard `POST /send/contact` builds for a name and a phone number,
+/// which the outbox copy of a sent contact shows.
+pub fn vcard(name: &str, phone: &str) -> String {
+    format!(
+        "BEGIN:VCARD\nVERSION:3.0\nFN:{name}\nTEL;type=CELL;type=VOICE;waid={phone}:{phone}\nEND:VCARD"
+    )
+}
+
 /// The hash a vote names an option by: SHA-256 of its name, in hex.
 pub fn option_hash(name: &str) -> String {
     use sha2::{Digest, Sha256};
@@ -1755,8 +1763,7 @@ mod tests {
         // message names nobody.
         let m = new_message(json!({"contactsArrayMessage": {"displayName": "2 contacts",
             "contacts": [
-                {"displayName": "Bia", "vcard": "BEGIN:VCARD\nVERSION:3.0\nFN:Bia\n\
-                    TEL;type=CELL;type=VOICE;waid=5521977776666:5521977776666\nEND:VCARD"},
+                {"displayName": "Bia", "vcard": vcard("Bia", "5521977776666")},
                 {"vcard": "BEGIN:VCARD\r\nFN:Caio\r\nTEL;waid=abc:123\r\nEND:VCARD"}]}}));
         assert_eq!(m.body, "2 contacts");
         assert_eq!(

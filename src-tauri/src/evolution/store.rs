@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 
-use super::client::ArchivedChat;
+use super::client::{ArchivedChat, Contact};
 use super::model::{
     Change, Details, Event, History, Message, MessageButton, MessageKind, PollVote, Receipt,
     Status, audio_info, bare_jid, details, is_lid, is_phone, option_hash, quote_of_raw, shown,
@@ -584,6 +584,23 @@ impl ChatStore {
             )?;
         }
         tx.commit()
+    }
+
+    /// The phone's address book, by name, for sharing a contact.
+    pub fn contacts(&self) -> StoreResult<Vec<Contact>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT jid, name FROM contacts
+             WHERE name <> '' AND jid LIKE '%@s.whatsapp.net'
+             ORDER BY name COLLATE NOCASE, jid",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Contact {
+                jid: r.get(0)?,
+                name: r.get(1)?,
+            })
+        })?;
+        rows.collect()
     }
 
     /// Store the votes of a poll as the server served them. A voter's newest
@@ -3365,6 +3382,34 @@ CREATE TABLE IF NOT EXISTS meta (
                 if contacts[0].phones[0].jid == "5521977776666@s.whatsapp.net"
         ));
         assert!(list[1].details.is_none());
+    }
+
+    #[test]
+    fn the_address_book_lists_named_phone_contacts() {
+        let store = ChatStore::in_memory().unwrap();
+        store
+            .set_contacts(&[
+                ("5521@s.whatsapp.net".into(), "bia".into()),
+                ("5511@s.whatsapp.net".into(), "Ana".into()),
+                ("77@lid".into(), "Lid".into()),
+                ("5531@s.whatsapp.net".into(), String::new()),
+            ])
+            .unwrap();
+        // A push name alone is not an address book entry.
+        store.set_push_name("5541@s.whatsapp.net", "Caio").unwrap();
+        let names: Vec<_> = store
+            .contacts()
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.name, c.jid))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Ana".to_owned(), "5511@s.whatsapp.net".to_owned()),
+                ("bia".to_owned(), "5521@s.whatsapp.net".to_owned())
+            ]
+        );
     }
 
     #[test]

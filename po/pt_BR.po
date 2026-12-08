@@ -6168,6 +6168,22 @@ msgstr ""
 "desta configuração."
 
 #: src-tauri/src/commands/evolution.rs
+msgid "Enter the contact's name."
+msgstr "Informe o nome do contato."
+
+#: src-tauri/src/commands/evolution.rs
+msgid "Enter the poll's question."
+msgstr "Informe a pergunta da enquete."
+
+#: src-tauri/src/commands/evolution.rs
+msgid "A poll option is too long."
+msgstr "Uma opção da enquete é longa demais."
+
+#: src-tauri/src/commands/evolution.rs
+msgid "A poll needs 2 to 12 different options."
+msgstr "Uma enquete precisa de 2 a 12 opções diferentes."
+
+#: src-tauri/src/commands/evolution.rs
 msgid "This poll is not available."
 msgstr "Esta enquete não está disponível."
 
@@ -6206,9 +6222,45 @@ msgid_plural "View all {count} contacts"
 msgstr[0] "Ver {count} contato"
 msgstr[1] "Ver todos os {count} contatos"
 
+#: src/lib/evolution/ContactDialog.svelte
+msgid "Send contacts"
+msgstr "Enviar contatos"
+
+#: src/lib/evolution/ContactDialog.svelte
+msgid "Search name or number"
+msgstr "Pesquisar nome ou número"
+
+#: src/lib/evolution/ContactDialog.svelte
+msgid "Contacts"
+msgstr "Contatos"
+
+#: src/lib/evolution/ContactDialog.svelte
+msgid "Loading contacts…"
+msgstr "Carregando contatos…"
+
+#: src/lib/evolution/ContactDialog.svelte
+msgid "No contacts yet. Use \"Refresh contacts\" in the chat list menu."
+msgstr ""
+"Nenhum contato ainda. Use \"Atualizar contatos\" no menu da lista de "
+"conversas."
+
+#: src/lib/evolution/ContactDialog.svelte
+msgid "No contacts found."
+msgstr "Nenhum contato encontrado."
+
+#: src/lib/evolution/ContactDialog.svelte
+msgid "{count} selected"
+msgid_plural "{count} selected"
+msgstr[0] "{count} selecionado"
+msgstr[1] "{count} selecionados"
+
 #: src/lib/evolution/Conversation.svelte
 msgid "Open it on your phone to join."
 msgstr "Abra no celular para entrar."
+
+#: src/lib/evolution/Conversation.svelte
+msgid "Attach"
+msgstr "Anexar"
 
 #: src/lib/evolution/EventCard.svelte
 msgid "Canceled"
@@ -6251,6 +6303,34 @@ msgid "{count} vote"
 msgid_plural "{count} votes"
 msgstr[0] "{count} voto"
 msgstr[1] "{count} votos"
+
+#: src/lib/evolution/PollDialog.svelte
+msgid "Create poll"
+msgstr "Criar enquete"
+
+#: src/lib/evolution/PollDialog.svelte
+msgid "Question"
+msgstr "Pergunta"
+
+#: src/lib/evolution/PollDialog.svelte
+msgid "Type your question"
+msgstr "Digite sua pergunta"
+
+#: src/lib/evolution/PollDialog.svelte
+msgid "Options"
+msgstr "Opções"
+
+#: src/lib/evolution/PollDialog.svelte
+msgid "Add option"
+msgstr "Adicionar opção"
+
+#: src/lib/evolution/PollDialog.svelte
+msgid "Option {number}"
+msgstr "Opção {number}"
+
+#: src/lib/evolution/PollDialog.svelte
+msgid "Allow multiple answers"
+msgstr "Permitir várias respostas"
 
 #~ msgid ""
 #~ "Show only chat avatars at a fixed width. Resizing is unavailable while "

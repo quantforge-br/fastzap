@@ -19,6 +19,11 @@
   takes the vote back (`evo_poll_vote`, `POST /message/pollvote`). Votes are
   read from the server (`GET /polls/{id}/results`) when someone votes and
   when a poll is shown (`evo_poll_refresh`), and kept in `poll_votes`.
+- Evolution Go's attach button opens a menu with "Attach file", "Contact"
+  and "Poll": contacts of the phone's address book are picked from a
+  searchable list and sent one per message (`evo_contacts`,
+  `evo_send_contact`), and a poll is written with its question, up to 12
+  options and whether several may be chosen (`evo_send_poll`).
 - WhatsApp Web is optional: "Use WhatsApp Web" in Settings → Accounts
   (`system.whatsapp_web_enabled`, on by default) turns the mode off. Its
   accounts stay saved with their sessions but are hidden and never loaded,

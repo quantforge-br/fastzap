@@ -1,5 +1,6 @@
 // Pure helpers of the cards the Evolution Go chat draws for locations,
 // contacts, polls and events.
+import type { Contact } from "$lib/ipc/generated/Contact";
 import type { MessageDetails } from "$lib/ipc/generated/MessageDetails";
 import type { PollOption } from "$lib/ipc/generated/PollOption";
 
@@ -8,6 +9,11 @@ export type ContactsDetails = Extract<MessageDetails, { type: "contacts" }>;
 export type PollDetails = Extract<MessageDetails, { type: "poll" }>;
 export type EventDetails = Extract<MessageDetails, { type: "event" }>;
 export type InviteDetails = Extract<MessageDetails, { type: "invite" }>;
+
+/** WhatsApp's limits for a poll; the backend checks them again. */
+export const MAX_POLL_OPTIONS = 12;
+export const MAX_POLL_QUESTION = 255;
+export const MAX_POLL_OPTION = 100;
 
 /** Contacts of a card shown before "View all". */
 export const CONTACTS_SHOWN = 3;
@@ -40,6 +46,55 @@ export function toggleVote(selected: string[], name: string, multiple: boolean):
 export function voteShare(votes: number, options: { votes: number }[]): number {
   const most = Math.max(0, ...options.map((o) => o.votes));
   return most > 0 ? Math.round((Math.max(0, votes) / most) * 100) : 0;
+}
+
+/** The options of a poll being written: trimmed, without blanks or repeats. */
+export function pollOptions(drafts: string[]): string[] {
+  const options: string[] = [];
+  for (const draft of drafts) {
+    const option = draft.trim().replace(/\s+/g, " ");
+    if (option && !options.includes(option)) options.push(option);
+  }
+  return options;
+}
+
+/** Whether a poll being written can be sent. */
+export function pollReady(question: string, drafts: string[]): boolean {
+  const options = pollOptions(drafts);
+  return (
+    question.trim().length > 0 &&
+    question.trim().length <= MAX_POLL_QUESTION &&
+    options.length >= 2 &&
+    options.length <= MAX_POLL_OPTIONS &&
+    options.every((option) => option.length <= MAX_POLL_OPTION)
+  );
+}
+
+/**
+ * The option fields of a poll being written: at least two, with a single
+ * blank one at the end to type the next option in, up to the limit.
+ */
+export function pollFields(drafts: string[]): string[] {
+  const filled = drafts.filter((draft, i) => draft.trim() || i < 2 || i < drafts.length - 1);
+  const last = filled[filled.length - 1] ?? "";
+  if (last.trim() && filled.length < MAX_POLL_OPTIONS) return [...filled, ""];
+  return filled;
+}
+
+/** The phone number of a phone JID, as `+5511…`. */
+export function jidNumber(jid: string): string {
+  const user = jid.split("@")[0].split(":")[0];
+  return /^\d+$/.test(user) ? `+${user}` : user;
+}
+
+/** Contacts whose name or number contains the search. */
+export function matchContacts(contacts: Contact[], search: string): Contact[] {
+  const query = search.trim().toLowerCase();
+  if (!query) return contacts;
+  const digits = query.replace(/\D/g, "");
+  return contacts.filter(
+    (c) => c.name.toLowerCase().includes(query) || (digits.length > 0 && c.jid.split("@")[0].includes(digits)),
+  );
 }
 
 function sameDay(a: Date, b: Date): boolean {

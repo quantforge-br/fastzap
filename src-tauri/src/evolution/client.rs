@@ -240,7 +240,7 @@ impl std::fmt::Debug for QrCode {
     }
 }
 
-/// `quoted` of `/send/text` and `/send/media`.
+/// `quoted` of the `/send` routes.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Quote {
@@ -579,14 +579,8 @@ impl Client {
         id: &str,
         quote: Option<&Quote>,
     ) -> EvoResult<String> {
-        let mut body = json!({"number": number, "text": text, "id": id});
-        // A known JID must not be reformatted (Brazilian ninth digit, LIDs).
-        if number.contains('@') {
-            body["formatJid"] = false.into();
-        }
-        if let Some(quote) = quote {
-            body["quoted"] = serde_json::to_value(quote).unwrap_or_default();
-        }
+        let mut body = Self::send_body(number, id, quote);
+        body["text"] = text.into();
         let data = self.send_call("/send/text", &token.0, &body).await?;
         sent_id(&data, id)
     }
@@ -631,6 +625,56 @@ impl Client {
             .await
             .map_err(map_send_error)?;
         let data = Self::finish(response).await?;
+        sent_id(&data, id)
+    }
+
+    /// The body of a `/send` route: recipient, message id and reply target.
+    fn send_body(number: &str, id: &str, quote: Option<&Quote>) -> Value {
+        let mut body = json!({"number": number, "id": id});
+        // A known JID must not be reformatted (Brazilian ninth digit, LIDs).
+        if number.contains('@') {
+            body["formatJid"] = false.into();
+        }
+        if let Some(quote) = quote {
+            body["quoted"] = serde_json::to_value(quote).unwrap_or_default();
+        }
+        body
+    }
+
+    /// Share a contact by name and phone number (digits with country code);
+    /// the server writes its vCard.
+    pub async fn send_contact(
+        &self,
+        token: &InstanceToken,
+        number: &str,
+        name: &str,
+        phone: &str,
+        id: &str,
+        quote: Option<&Quote>,
+    ) -> EvoResult<String> {
+        let mut body = Self::send_body(number, id, quote);
+        body["vcard"] = json!({"fullName": name, "organization": "", "phone": phone});
+        let data = self.send_call("/send/contact", &token.0, &body).await?;
+        sent_id(&data, id)
+    }
+
+    /// Create a poll where one option, or any number of them (`multiple`),
+    /// may be chosen.
+    pub async fn send_poll(
+        &self,
+        token: &InstanceToken,
+        number: &str,
+        question: &str,
+        options: &[String],
+        multiple: bool,
+        id: &str,
+    ) -> EvoResult<String> {
+        let mut body = Self::send_body(number, id, None);
+        body["question"] = question.into();
+        body["options"] = json!(options);
+        // 0 lets a voter choose any number of options.
+        body["maxAnswer"] = u8::from(!multiple).into();
+        let data = self.send_call("/send/poll", &token.0, &body).await?;
         sent_id(&data, id)
     }
 
@@ -1220,6 +1264,67 @@ mod tests {
             "message": "success",
             "data": {"Info": {"ID": id, "Timestamp": "2026-01-02T03:04:05Z"}}
         }))
+    }
+
+    #[tokio::test]
+    async fn contacts_and_polls_are_sent_to_a_known_jid_as_it_is() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/send/contact"))
+            .and(header("apikey", "instance-token"))
+            .and(body_json(json!({
+                "number": "1203@g.us", "id": "L1", "formatJid": false,
+                "quoted": {"messageId": "Q1", "participant": "1@s.whatsapp.net"},
+                "vcard": {"fullName": "Ana Silva", "organization": "", "phone": "5511988887777"}
+            })))
+            .respond_with(sent("S1"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        for (max, question) in [(1, "One?"), (0, "Many?")] {
+            Mock::given(method("POST"))
+                .and(path("/send/poll"))
+                .and(body_json(json!({
+                    "number": "5511999999999", "id": "L2", "question": question,
+                    "options": ["Yes", "No"], "maxAnswer": max
+                })))
+                .respond_with(sent("S2"))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let c = client(&server).await;
+        let quote = Quote {
+            message_id: "Q1".into(),
+            participant: "1@s.whatsapp.net".into(),
+        };
+        let id = c
+            .send_contact(
+                &token(),
+                "1203@g.us",
+                "Ana Silva",
+                "5511988887777",
+                "L1",
+                Some(&quote),
+            )
+            .await
+            .unwrap();
+        assert_eq!(id, "S1");
+        let options = ["Yes".to_owned(), "No".to_owned()];
+        for (multiple, question) in [(false, "One?"), (true, "Many?")] {
+            let id = c
+                .send_poll(
+                    &token(),
+                    "5511999999999",
+                    question,
+                    &options,
+                    multiple,
+                    "L2",
+                )
+                .await
+                .unwrap();
+            assert_eq!(id, "S2");
+        }
     }
 
     #[tokio::test]

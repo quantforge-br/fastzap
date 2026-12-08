@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-evo-send-poll"
+description = "Enables the evo_send_poll command without any pre-configured scope."
+commands.allow = ["evo_send_poll"]
+
+[[permission]]
+identifier = "deny-evo-send-poll"
+description = "Denies the evo_send_poll command without any pre-configured scope."
+commands.deny = ["evo_send_poll"]

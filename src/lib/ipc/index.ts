@@ -31,6 +31,7 @@ import type { UnreadSnapshot } from "./generated/UnreadSnapshot";
 import type { ChatMessage } from "./generated/ChatMessage";
 import type { MessageAnchor } from "./generated/MessageAnchor";
 import type { ChatSummary } from "./generated/ChatSummary";
+import type { Contact } from "./generated/Contact";
 import type { Connection } from "./generated/Connection";
 import type { EvolutionInfo } from "./generated/EvolutionInfo";
 import type { EvolutionSetup } from "./generated/EvolutionSetup";
@@ -41,6 +42,7 @@ import type { EvolutionEvent } from "./generated/EvolutionEvent";
 export type {
   ChatMessage,
   ChatSummary,
+  Contact,
   Connection,
   EvolutionEvent,
   EvolutionInfo,
@@ -169,6 +171,13 @@ export const evolution = {
   /** `data` is the pasted file's content in base64. */
   sendPasted: (t: Target, caption: string, quote: string | null, name: string, data: string) =>
     invoke<void>("evo_send_pasted", { ...t, caption, quote, name, data }),
+  /** The phone's address book, for sharing a contact. */
+  contacts: (accountId: number) => invoke<Contact[]>("evo_contacts", { accountId }),
+  /** `phone` is the contact's number with country code. */
+  sendContact: (t: Target, name: string, phone: string, quote: string | null) =>
+    invoke<void>("evo_send_contact", { ...t, name, phone, quote }),
+  sendPoll: (t: Target, question: string, options: string[], multiple: boolean) =>
+    invoke<void>("evo_send_poll", { ...t, question, options, multiple }),
   /** `options` names every option chosen; none takes the vote back. */
   pollVote: (t: Target, id: string, options: string[]) => invoke<void>("evo_poll_vote", { ...t, id, options }),
   pollRefresh: (t: Target, id: string) => invoke<void>("evo_poll_refresh", { ...t, id }),

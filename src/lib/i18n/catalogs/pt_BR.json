@@ -1294,6 +1294,10 @@
   "WhatsApp Web is turned off.": "O WhatsApp Web está desligado.",
   "Each account opens the official WhatsApp Web page in its own isolated view.": "Cada conta abre a página oficial do WhatsApp Web em uma visualização isolada própria.",
   "Evolution Go accounts are added in Settings → Accounts after this setup.": "As contas Evolution Go são adicionadas em Configurações → Contas depois desta configuração.",
+  "Enter the contact's name.": "Informe o nome do contato.",
+  "Enter the poll's question.": "Informe a pergunta da enquete.",
+  "A poll option is too long.": "Uma opção da enquete é longa demais.",
+  "A poll needs 2 to 12 different options.": "Uma enquete precisa de 2 a 12 opções diferentes.",
   "This poll is not available.": "Esta enquete não está disponível.",
   "This poll has no such option.": "Esta enquete não tem essa opção.",
   "This poll takes a single answer.": "Esta enquete aceita uma única resposta.",
@@ -1302,7 +1306,14 @@
   "Group invitation": "Convite para grupo",
   "Message": "Conversar",
   "Copy number": "Copiar número",
+  "Send contacts": "Enviar contatos",
+  "Search name or number": "Pesquisar nome ou número",
+  "Contacts": "Contatos",
+  "Loading contacts…": "Carregando contatos…",
+  "No contacts yet. Use \"Refresh contacts\" in the chat list menu.": "Nenhum contato ainda. Use \"Atualizar contatos\" no menu da lista de conversas.",
+  "No contacts found.": "Nenhum contato encontrado.",
   "Open it on your phone to join.": "Abra no celular para entrar.",
+  "Attach": "Anexar",
   "Canceled": "Cancelado",
   "Join call": "Entrar na ligação",
   "Open in maps": "Abrir no mapa",
@@ -1311,7 +1322,14 @@
   "Select one or more": "Selecione uma ou mais opções",
   "Select one": "Selecione uma opção",
   "Hide votes": "Ocultar votos",
-  "View votes": "Mostrar votos"
+  "View votes": "Mostrar votos",
+  "Create poll": "Criar enquete",
+  "Question": "Pergunta",
+  "Type your question": "Digite sua pergunta",
+  "Options": "Opções",
+  "Add option": "Adicionar opção",
+  "Option {number}": "Opção {number}",
+  "Allow multiple answers": "Permitir várias respostas"
  },
  "plurals": {
   "{count} crash report": [
@@ -1325,6 +1343,10 @@
   "View all {count} contact": [
    "Ver {count} contato",
    "Ver todos os {count} contatos"
+  ],
+  "{count} selected": [
+   "{count} selecionado",
+   "{count} selecionados"
   ],
   "{count} vote": [
    "{count} voto",
