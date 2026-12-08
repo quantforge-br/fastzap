@@ -1811,8 +1811,10 @@ fn apply_change(
             out.touch(chat);
         }
         Change::Edit { chat, target, body } => {
+            // An edit that arrives after the message was deleted is void.
             conn.execute(
-                "UPDATE messages SET body = ?3, edited = 1 WHERE chat = ?1 AND id = ?2",
+                "UPDATE messages SET body = ?3, edited = 1
+                 WHERE chat = ?1 AND id = ?2 AND revoked = 0",
                 params![chat, target, body],
             )?;
             refresh_preview(conn, chat)?;
@@ -3588,6 +3590,40 @@ CREATE TABLE IF NOT EXISTS meta (
         assert_eq!(
             store.media(CHAT, "T1").unwrap().unwrap().0,
             json!({"conversation": "hi"})
+        );
+    }
+
+    #[test]
+    fn an_edit_of_a_deleted_message_is_ignored() {
+        let store = ChatStore::in_memory().unwrap();
+        let target = || (CHAT.to_owned(), "M".to_owned());
+        let (chat, id) = target();
+        store
+            .apply(
+                &[
+                    Change::New(message("M", 1, false, "secret")),
+                    Change::Revoke { chat, target: id },
+                ],
+                true,
+                None,
+            )
+            .unwrap();
+        let (chat, id) = target();
+        store
+            .apply(
+                &[Change::Edit {
+                    chat,
+                    target: id,
+                    body: "edited".into(),
+                }],
+                true,
+                None,
+            )
+            .unwrap();
+        let stored = &store.messages(CHAT, None, 10).unwrap()[0];
+        assert_eq!(
+            (stored.revoked, stored.edited, stored.body.as_str()),
+            (true, false, "")
         );
     }
 }

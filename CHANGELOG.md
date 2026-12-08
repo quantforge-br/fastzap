@@ -259,6 +259,8 @@
 - The outbox copy of a sent Evolution Go file takes the media proto the
   server echoes, so the file can be downloaded again after its cached copy
   is gone.
+- An edit that arrives after its Evolution Go message was deleted no longer
+  puts text back into the deleted message.
 - A vote in an Evolution Go poll, and an answer to an event's invitation, no
   longer appear in the chat as an "Unsupported message", raise its unread
   count or notify. Stores migrate to schema 10, which removes the ones
