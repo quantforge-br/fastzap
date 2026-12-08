@@ -273,6 +273,22 @@ async fn submit(
     Some((backend, native))
 }
 
+/// Withdraw the notifications of `account_id` tagged `tag`: an Evolution Go
+/// chat was read.
+pub async fn close_tag(app: &AppHandle, account_id: i64, tag: &str) {
+    let service = app.state::<NotificationService>();
+    let records = service.take_records(|r| r.account_id == account_id && r.tag == tag);
+    if records.is_empty() {
+        return;
+    }
+    let Some(backend) = service.backend.lock().await.clone() else {
+        return;
+    };
+    for record in records {
+        close_native(&backend, &record.native).await;
+    }
+}
+
 /// The page closed its notification (e.g. the chat was read).
 pub async fn close_web(app: &AppHandle, account_id: i64, web_id: u64) {
     let service = app.state::<NotificationService>();

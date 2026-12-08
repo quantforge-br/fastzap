@@ -365,6 +365,8 @@ pub async fn evo_mark_read(app: AppHandle, account_id: i64, chat: String) -> Com
     let ids = session.store.mark_read(&chat)?;
     evo::refresh_unread(&app, &session);
     let _ = app.emit(evo::EVOLUTION_EVENT, evo::UiEvent::Chats { account_id });
+    // Its notifications are tagged with the chat.
+    crate::notifications::close_tag(&app, account_id, &chat).await;
     if !ids.is_empty() {
         session
             .client

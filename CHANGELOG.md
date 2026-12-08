@@ -51,6 +51,8 @@
 - On an Evolution Go account, `Ctrl+N` opens the new chat field, `Escape`
   closes the open chat, and the zoom shortcuts and the account's zoom scale
   the native chat.
+- Evolution Go notifications of a chat are withdrawn when the chat is read
+  (Linux).
 - WhatsApp Web is optional: "Use WhatsApp Web" in Settings → Accounts
   (`system.whatsapp_web_enabled`, on by default) turns the mode off. Its
   accounts stay saved with their sessions but are hidden and never loaded,
