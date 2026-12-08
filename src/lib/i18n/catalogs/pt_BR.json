@@ -1293,7 +1293,25 @@
   "WhatsApp Web is turned off and no Evolution Go account is enabled.": "O WhatsApp Web está desligado e nenhuma conta Evolution Go está ativada.",
   "WhatsApp Web is turned off.": "O WhatsApp Web está desligado.",
   "Each account opens the official WhatsApp Web page in its own isolated view.": "Cada conta abre a página oficial do WhatsApp Web em uma visualização isolada própria.",
-  "Evolution Go accounts are added in Settings → Accounts after this setup.": "As contas Evolution Go são adicionadas em Configurações → Contas depois desta configuração."
+  "Evolution Go accounts are added in Settings → Accounts after this setup.": "As contas Evolution Go são adicionadas em Configurações → Contas depois desta configuração.",
+  "This poll is not available.": "Esta enquete não está disponível.",
+  "This poll has no such option.": "Esta enquete não tem essa opção.",
+  "This poll takes a single answer.": "Esta enquete aceita uma única resposta.",
+  "This server cannot vote in polls.": "Este servidor não consegue votar em enquetes.",
+  "Event": "Evento",
+  "Group invitation": "Convite para grupo",
+  "Message": "Conversar",
+  "Copy number": "Copiar número",
+  "Open it on your phone to join.": "Abra no celular para entrar.",
+  "Canceled": "Cancelado",
+  "Join call": "Entrar na ligação",
+  "Open in maps": "Abrir no mapa",
+  "Live location": "Localização em tempo real",
+  "Follow it on your phone.": "Acompanhe pelo celular.",
+  "Select one or more": "Selecione uma ou mais opções",
+  "Select one": "Selecione uma opção",
+  "Hide votes": "Ocultar votos",
+  "View votes": "Mostrar votos"
  },
  "plurals": {
   "{count} crash report": [
@@ -1303,6 +1321,14 @@
   "{count} available": [
    "{count} disponível",
    "{count} disponíveis"
+  ],
+  "View all {count} contact": [
+   "Ver {count} contato",
+   "Ver todos os {count} contatos"
+  ],
+  "{count} vote": [
+   "{count} voto",
+   "{count} votos"
   ]
  }
 }

@@ -959,8 +959,61 @@ fn follow_merged_chat(app: &AppHandle, session: &Session) {
     );
 }
 
+/// The server saves a vote in the background while it reports it.
+const POLL_VOTE_DELAY: Duration = Duration::from_secs(2);
+
+/// Read a poll's votes from the server and show them. A server without the
+/// route, or a poll nobody voted in, has none.
+pub async fn refresh_poll(
+    app: &AppHandle,
+    session: &Session,
+    chat: &str,
+    poll: &str,
+) -> Result<(), EvoError> {
+    let votes = match session.client.poll_votes(&session.token, poll).await {
+        Ok(votes) => votes,
+        Err(EvoError::NotFound) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    match session.store.set_poll_votes(chat, poll, &votes) {
+        Ok(true) => emit(
+            app,
+            UiEvent::Messages {
+                account_id: session.account_id,
+                chat: canonical(session, chat.to_owned()),
+            },
+        ),
+        Ok(false) => {}
+        Err(e) => log::warn!("evolution store write failed: {e}"),
+    }
+    Ok(())
+}
+
+/// Read the votes of a poll someone just voted in, from a fresh task (events
+/// are handled in order and must not wait on HTTP).
+fn spawn_poll_refresh(app: &AppHandle, session: &Session, chat: String, poll: String) {
+    let app = app.clone();
+    let account_id = session.account_id;
+    let mut stop = session.stop.subscribe();
+    tauri::async_runtime::spawn(async move {
+        tokio::select! {
+            () = tokio::time::sleep(POLL_VOTE_DELAY) => {}
+            _ = stop.wait_for(|s| *s) => return,
+        }
+        let Some(session) = app.state::<Evolution>().session(account_id) else {
+            return;
+        };
+        if let Err(e) = refresh_poll(&app, &session, &chat, &poll).await {
+            log::debug!("evolution poll votes could not be read: {e}");
+        }
+    });
+}
+
 pub fn after_apply(app: &AppHandle, session: &Session, applied: Applied) {
     let account_id = session.account_id;
+    for (chat, poll) in &applied.polls {
+        spawn_poll_refresh(app, session, chat.clone(), poll.clone());
+    }
     if applied.chats.is_empty() {
         return;
     }
@@ -1009,6 +1062,8 @@ pub fn describe(kind: MessageKind, body: &str) -> String {
         MessageKind::Location => tr("Location"),
         MessageKind::Contact => tr("Contact"),
         MessageKind::Poll => tr("Poll"),
+        MessageKind::Event => tr("Event"),
+        MessageKind::Invite => tr("Group invitation"),
         MessageKind::Unsupported => tr("Unsupported message"),
     };
     if body.is_empty() {

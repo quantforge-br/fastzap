@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 use url::Url;
 
+use super::model::{PollVote, poll_votes};
 use crate::secrets::Secret;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -633,6 +634,63 @@ impl Client {
         sent_id(&data, id)
     }
 
+    /// Vote in a poll with the names of the options chosen; none withdraws
+    /// the vote. `participant` is the poll's author, required in groups for
+    /// polls of others. Returns when WhatsApp took the vote (Unix seconds).
+    pub async fn poll_vote(
+        &self,
+        token: &InstanceToken,
+        chat: &str,
+        poll: &str,
+        from_me: bool,
+        participant: &str,
+        options: &[String],
+    ) -> EvoResult<i64> {
+        let mut body = json!({
+            "number": chat, "pollId": poll, "fromMe": from_me, "options": options,
+        });
+        if !participant.is_empty() {
+            body["participant"] = participant.into();
+        }
+        let data = self.send_call("/message/pollvote", &token.0, &body).await?;
+        Ok(data
+            .pointer("/Info/Timestamp")
+            .and_then(Value::as_str)
+            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+            .map_or_else(|| chrono::Utc::now().timestamp(), |at| at.timestamp()))
+    }
+
+    /// The votes the server saw for a poll. `NotFound` when it saw none, or
+    /// when the server predates the route.
+    pub async fn poll_votes(&self, token: &InstanceToken, poll: &str) -> EvoResult<Vec<PollVote>> {
+        let mut url = self.url("/polls");
+        url.path_segments_mut()
+            .map_err(|()| EvoError::Invalid(tr("server address cannot take a path")))?
+            .push(poll)
+            .push("results");
+        let (name, value) = key_header(&token.0);
+        let response = self
+            .http
+            .get(url)
+            .header(name, value)
+            .timeout(self.timeout)
+            .send()
+            .await
+            .map_err(map_error)?;
+        // This route answers with the results themselves, not in `data`.
+        let status = response.status();
+        let body: Value = response.json().await.unwrap_or(Value::Null);
+        match status {
+            s if s.is_success() => Ok(poll_votes(&body)),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(EvoError::Unauthorized),
+            StatusCode::NOT_FOUND => Err(EvoError::NotFound),
+            s => Err(EvoError::Http {
+                status: s.as_u16(),
+                message: sanitize_message(str_field(&body, "error")),
+            }),
+        }
+    }
+
     pub async fn react(
         &self,
         token: &InstanceToken,
@@ -837,6 +895,10 @@ impl Client {
             .await
             .map(drop)
     }
+}
+
+fn str_field<'a>(value: &'a Value, key: &str) -> &'a str {
+    value.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
 fn sent_id(data: &Value, fallback: &str) -> EvoResult<String> {
@@ -1151,5 +1213,103 @@ mod tests {
             .await
             .unwrap();
         assert!(page.events.is_empty());
+    }
+
+    fn sent(id: &str) -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(json!({
+            "message": "success",
+            "data": {"Info": {"ID": id, "Timestamp": "2026-01-02T03:04:05Z"}}
+        }))
+    }
+
+    #[tokio::test]
+    async fn poll_votes_name_the_poll_and_its_author() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/message/pollvote"))
+            .and(body_json(json!({
+                "number": "1203@g.us", "pollId": "P1", "fromMe": false,
+                "participant": "5521@s.whatsapp.net", "options": ["Yes"]
+            })))
+            .respond_with(sent("V1"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        // Our own poll, and a vote withdrawn.
+        Mock::given(method("POST"))
+            .and(path("/message/pollvote"))
+            .and(body_json(json!({
+                "number": "5521@s.whatsapp.net", "pollId": "P2", "fromMe": true, "options": []
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {}})))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let c = client(&server).await;
+        let at = c
+            .poll_vote(
+                &token(),
+                "1203@g.us",
+                "P1",
+                false,
+                "5521@s.whatsapp.net",
+                &["Yes".to_owned()],
+            )
+            .await
+            .unwrap();
+        assert_eq!(at, 1767323045);
+        let before = chrono::Utc::now().timestamp();
+        let at = c
+            .poll_vote(&token(), "5521@s.whatsapp.net", "P2", true, "", &[])
+            .await
+            .unwrap();
+        // Without the server's time, ours.
+        assert!(at >= before);
+    }
+
+    #[tokio::test]
+    async fn poll_results_are_read_outside_the_data_envelope() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/polls/P1/results"))
+            .and(header("apikey", "instance-token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "pollMessageId": "P1", "totalVotes": 1, "votes": [{
+                    "voterJid": "5521:4@s.whatsapp.net", "selectedOptions": ["ab"],
+                    "votedAt": "2026-01-02T03:04:05Z"}]
+            })))
+            .mount(&server)
+            .await;
+        // A poll nobody voted in, and a server without the route.
+        Mock::given(path("/polls/P2/results"))
+            .respond_with(
+                ResponseTemplate::new(404)
+                    .set_body_json(json!({"error": "No votes found for this poll"})),
+            )
+            .mount(&server)
+            .await;
+        Mock::given(path("/polls/P3/results"))
+            .respond_with(
+                ResponseTemplate::new(500).set_body_json(json!({"error": "database is down"})),
+            )
+            .mount(&server)
+            .await;
+        let c = client(&server).await;
+        assert_eq!(
+            c.poll_votes(&token(), "P1").await.unwrap(),
+            [PollVote {
+                voter: "5521@s.whatsapp.net".into(),
+                options: vec!["ab".into()],
+                ts: 1767323045
+            }]
+        );
+        assert!(matches!(
+            c.poll_votes(&token(), "P2").await,
+            Err(EvoError::NotFound)
+        ));
+        assert!(matches!(
+            c.poll_votes(&token(), "P3").await,
+            Err(EvoError::Http { status: 500, message }) if message == "database is down"
+        ));
     }
 }

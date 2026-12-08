@@ -4,6 +4,21 @@
 
 ### Added
 
+- Evolution Go conversations draw locations, contacts, polls, events and
+  group invitations as cards, as WhatsApp Web does, instead of a one-line
+  label: a location shows the sender's map picture (kept with the message),
+  its name and address and opens the place in the browser's map, a live
+  location is labelled as such; a contact card lists the names, organization
+  and numbers of its vCards, with "Message" (opens the chat in FastZap) and
+  "Copy number", and "View all" past three contacts; an event shows its
+  date, place, description and call link; `ChatMessage.details`
+  (`MessageDetails`) carries what each card shows, read from the stored
+  proto. New message kinds `event` and `invite`.
+- Evolution Go polls show the votes and take ours: each option has its count
+  and bar, "View votes" lists who chose what, and clicking an option votes or
+  takes the vote back (`evo_poll_vote`, `POST /message/pollvote`). Votes are
+  read from the server (`GET /polls/{id}/results`) when someone votes and
+  when a poll is shown (`evo_poll_refresh`), and kept in `poll_votes`.
 - WhatsApp Web is optional: "Use WhatsApp Web" in Settings → Accounts
   (`system.whatsapp_web_enabled`, on by default) turns the mode off. Its
   accounts stay saved with their sessions but are hidden and never loaded,
@@ -229,6 +244,12 @@
 
 ### Fixed
 
+- A vote in an Evolution Go poll, and an answer to an event's invitation, no
+  longer appear in the chat as an "Unsupported message", raise its unread
+  count or notify. Stores migrate to schema 10, which removes the ones
+  already stored, turns stored events, invitations and newer polls
+  (`pollCreationMessageV4` to `V6`) into their cards, and reads the buttons of
+  stored business messages again.
 - Evolution Go messages a contact sends through a broadcast list appear in
   the chat with that contact instead of a separate chat titled with the
   list's number (`+1792318046`), where a reply would go to the list. Stores
@@ -688,6 +709,9 @@
 
 ### Changed
 
+- Evolution Go poll options are part of the poll's card
+  (`MessageDetails.options`) instead of `ChatMessage.buttons`, and a location
+  without a name no longer uses its coordinates as the message text.
 - CI downloads the actionlint 1.7.7 release archive and checks its SHA-256
   instead of running the project's download script from a mutable tag.
 - `docs/maintenance.md` lists `packaging/arch/install.sh` in the shellcheck

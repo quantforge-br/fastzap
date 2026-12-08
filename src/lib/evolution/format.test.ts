@@ -32,6 +32,7 @@ function message(id: string, ts: number, seq: number): ChatMessage {
     file_name: "",
     mime: "",
     buttons: [],
+    details: null,
     quote: null,
     status: "sent",
     edited: false,

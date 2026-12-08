@@ -17,7 +17,7 @@ use crate::app::{effects, state::AppState};
 use crate::evolution::client::{
     self, AdminKey, Client, InstanceSummary, InstanceToken, MediaKind, MediaUpload, QrCode, Quote,
 };
-use crate::evolution::model::{Change, Message, MessageKind, QuoteRef, Status, bare_jid};
+use crate::evolution::model::{Change, Details, Message, MessageKind, QuoteRef, Status, bare_jid};
 use crate::evolution::store::{self, ChatMessage, ChatSummary, MessageAnchor};
 use crate::evolution::{self as evo, Connection, Evolution, Session};
 use crate::i18n::tr;
@@ -729,6 +729,100 @@ async fn send_upload(
     finish_send(app, session, chat, &local, result)
 }
 
+/// A route only newer servers have answered 404.
+fn unsupported(err: client::EvoError, message: String) -> super::CommandError {
+    match err {
+        client::EvoError::NotFound => message.into(),
+        other => other.into(),
+    }
+}
+
+/// The author of a message as the server needs it to find the message:
+/// only in groups, for messages of others.
+fn participant_of(chat: &str, message: &ChatMessage) -> String {
+    if store::is_group(chat) && !message.from_me {
+        message.sender.clone()
+    } else {
+        String::new()
+    }
+}
+
+/// Vote in a poll: `options` are the names of every option chosen, none to
+/// withdraw the vote.
+#[tauri::command]
+pub async fn evo_poll_vote(
+    app: AppHandle,
+    account_id: i64,
+    chat: String,
+    id: String,
+    options: Vec<String>,
+) -> CommandResult<()> {
+    let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
+    let poll = session
+        .store
+        .message(&chat, &id)?
+        .filter(|m| !m.revoked && m.status >= Status::Sent);
+    let Some((
+        poll,
+        Details::Poll {
+            options: known,
+            multiple,
+            ..
+        },
+    )) = poll.and_then(|m| m.details.clone().map(|details| (m, details)))
+    else {
+        return Err(tr("This poll is not available.").into());
+    };
+    let mut chosen: Vec<String> = Vec::new();
+    for option in options {
+        if !known.iter().any(|o| o.name == option) {
+            return Err(tr("This poll has no such option.").into());
+        }
+        if !chosen.contains(&option) {
+            chosen.push(option);
+        }
+    }
+    if !multiple && chosen.len() > 1 {
+        return Err(tr("This poll takes a single answer.").into());
+    }
+    let voted_at = session
+        .client
+        .poll_vote(
+            &session.token,
+            &chat,
+            &id,
+            poll.from_me,
+            &participant_of(&chat, &poll),
+            &chosen,
+        )
+        .await
+        .map_err(|e| unsupported(e, tr("This server cannot vote in polls.")))?;
+    session.store.set_own_vote(&chat, &id, &chosen, voted_at)?;
+    let _ = app.emit(
+        evo::EVOLUTION_EVENT,
+        evo::UiEvent::Messages { account_id, chat },
+    );
+    Ok(())
+}
+
+/// Read a poll's votes from the server again; the conversation asks when it
+/// shows the poll.
+#[tauri::command]
+pub async fn evo_poll_refresh(
+    app: AppHandle,
+    account_id: i64,
+    chat: String,
+    id: String,
+) -> CommandResult<()> {
+    let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
+    evo::refresh_poll(&app, &session, &chat, &id).await?;
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn evo_react(
     app: AppHandle,
@@ -743,11 +837,7 @@ pub async fn evo_react(
     let Some(target) = session.store.message(&chat, &id)? else {
         return Err(tr("message not found").into());
     };
-    let participant = if store::is_group(&chat) && !target.from_me {
-        target.sender.clone()
-    } else {
-        String::new()
-    };
+    let participant = participant_of(&chat, &target);
     session
         .client
         .react(

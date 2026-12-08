@@ -26,6 +26,10 @@ pub enum MessageKind {
     Location,
     Contact,
     Poll,
+    /// A group event with a date.
+    Event,
+    /// An invitation to join a group.
+    Invite,
     Unsupported,
 }
 
@@ -41,6 +45,8 @@ impl MessageKind {
             Self::Location => "location",
             Self::Contact => "contact",
             Self::Poll => "poll",
+            Self::Event => "event",
+            Self::Invite => "invite",
             Self::Unsupported => "unsupported",
         }
     }
@@ -56,11 +62,21 @@ impl MessageKind {
             "location" => Self::Location,
             "contact" => Self::Contact,
             "poll" => Self::Poll,
+            "event" => Self::Event,
+            "invite" => Self::Invite,
             _ => Self::Unsupported,
         }
     }
 
     /// Field of a media message proto, as `/message/downloadmedia` takes it.
+    /// Drawn as a card read from the proto (see `details`).
+    pub fn is_card(self) -> bool {
+        matches!(
+            self,
+            Self::Location | Self::Contact | Self::Poll | Self::Event | Self::Invite
+        )
+    }
+
     pub fn media_field(self) -> Option<&'static str> {
         match self {
             Self::Image => Some("imageMessage"),
@@ -132,7 +148,7 @@ pub struct QuoteRef {
     pub text: String,
 }
 
-/// A button, list row or poll option shown under a message. Only links act;
+/// A button or list row shown under a business message. Only links act;
 /// answering the rest needs the phone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -140,6 +156,87 @@ pub struct MessageButton {
     pub text: String,
     /// An `http(s)` link the button opens; empty for a label.
     pub url: String,
+}
+
+/// A phone number of a shared contact.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct ContactPhone {
+    /// The number as the card shows it.
+    pub number: String,
+    /// Its WhatsApp JID; empty when the card names none.
+    pub jid: String,
+}
+
+/// One contact of a contact message, read from its vCard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct SharedContact {
+    pub name: String,
+    pub organization: String,
+    pub phones: Vec<ContactPhone>,
+}
+
+/// An option of a poll with the votes the store holds for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct PollOption {
+    pub name: String,
+    pub votes: u32,
+    /// We voted for it.
+    pub mine: bool,
+    /// Who voted for it, by display name; our own vote is not listed.
+    pub voters: Vec<String>,
+}
+
+/// What a location, contact, poll, event or invitation shows besides the
+/// message's `body` (the place, contact name, question, event or group name).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export, rename = "MessageDetails")]
+pub enum Details {
+    Location {
+        latitude: f64,
+        longitude: f64,
+        name: String,
+        address: String,
+        /// The sender's comment on a live location.
+        caption: String,
+        /// Shared live; only the phone follows it.
+        live: bool,
+        /// The sender's map picture, a JPEG in base64; empty without one.
+        thumbnail: String,
+    },
+    Contacts {
+        contacts: Vec<SharedContact>,
+    },
+    Poll {
+        options: Vec<PollOption>,
+        /// Several options may be chosen.
+        multiple: bool,
+        /// How many people voted.
+        voters: u32,
+    },
+    Event {
+        description: String,
+        /// Name or address of where it happens.
+        place: String,
+        /// Unix seconds; 0 when unset.
+        #[ts(type = "number")]
+        starts: i64,
+        #[ts(type = "number")]
+        ends: i64,
+        canceled: bool,
+        /// The `https` link of its WhatsApp call; empty without one.
+        call: String,
+    },
+    Invite {
+        caption: String,
+        /// Unix seconds after which the invitation no longer works; 0 when
+        /// unset.
+        #[ts(type = "number")]
+        expires: i64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -151,8 +248,9 @@ pub struct Message {
     /// Unix seconds.
     pub ts: i64,
     pub kind: MessageKind,
-    /// Text, the caption of media, the text of a business message or the
-    /// question of a poll.
+    /// Text, the caption of media, the text of a business message, the
+    /// place of a location, the name of a contact, event or invited group, or
+    /// the question of a poll.
     pub body: String,
     pub file_name: String,
     pub mime: String,
@@ -191,6 +289,12 @@ pub enum Change {
     Alias {
         lid: String,
         pn: String,
+    },
+    /// Someone voted in the poll `poll`. The vote is encrypted: the server
+    /// decrypts it and serves the poll's votes (`GET /polls/{id}/results`).
+    PollUpdate {
+        chat: String,
+        poll: String,
     },
 }
 
@@ -287,16 +391,36 @@ fn rfc3339(value: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// Drop thumbnails and inline media recursively.
+/// Message fields whose thumbnail is the map the sender saw.
+const MAPS: &[&str] = &["locationMessage", "liveLocationMessage"];
+
+/// The longest map thumbnail kept, in base64 characters.
+const MAX_MAP_THUMBNAIL: usize = 96 * 1024;
+
+/// Drop thumbnails and inline media recursively. A location keeps its
+/// thumbnail: it is small and the only picture of the place.
 pub fn strip_heavy(value: &mut Value) {
+    strip(value, false);
+}
+
+fn strip(value: &mut Value, map: bool) {
     match value {
-        Value::Object(map) => {
+        Value::Object(fields) => {
+            let thumbnail = fields
+                .get("JPEGThumbnail")
+                .filter(|t| map && t.as_str().is_some_and(|t| t.len() <= MAX_MAP_THUMBNAIL))
+                .cloned();
             for field in HEAVY_FIELDS {
-                map.remove(*field);
+                fields.remove(*field);
             }
-            map.values_mut().for_each(strip_heavy);
+            if let Some(thumbnail) = thumbnail {
+                fields.insert("JPEGThumbnail".to_owned(), thumbnail);
+            }
+            for (key, inner) in fields.iter_mut() {
+                strip(inner, MAPS.contains(&key.as_str()));
+            }
         }
-        Value::Array(items) => items.iter_mut().for_each(strip_heavy),
+        Value::Array(items) => items.iter_mut().for_each(|item| strip(item, false)),
         _ => {}
     }
 }
@@ -313,6 +437,8 @@ fn unwrap(message: &Value) -> &Value {
         "deviceSentMessage",
         // A photo or video of an album.
         "associatedChildMessage",
+        // A poll in a format newer than this proto.
+        "pollCreationMessageV4",
     ];
     let mut current = message;
     for _ in 0..4 {
@@ -340,6 +466,8 @@ const PLAIN: &[(&str, MessageKind)] = &[
     ("liveLocationMessage", MessageKind::Location),
     ("contactMessage", MessageKind::Contact),
     ("contactsArrayMessage", MessageKind::Contact),
+    ("eventMessage", MessageKind::Event),
+    ("groupInviteMessage", MessageKind::Invite),
     ("extendedTextMessage", MessageKind::Text),
 ];
 
@@ -348,7 +476,13 @@ const POLLS: &[&str] = &[
     "pollCreationMessage",
     "pollCreationMessageV2",
     "pollCreationMessageV3",
+    "pollCreationMessageV5",
+    "pollCreationMessageV6",
 ];
+
+/// Messages that only change another one: a vote in a poll, and an answer to
+/// an event's invitation, which only its host's phone reads.
+const UPDATES: &[&str] = &["pollUpdateMessage", "encEventResponseMessage"];
 
 /// Answers to business buttons and lists, shown as the chosen text:
 /// `(field, object holding the text or "" for the field itself, key)`.
@@ -362,7 +496,8 @@ const ANSWERS: &[(&str, &str, &str)] = &[
 /// What an unwrapped message proto shows.
 struct Content<'a> {
     kind: MessageKind,
-    /// Text, caption, place, contact name, business text or poll question.
+    /// Text, caption, place, contact, event or group name, business text or
+    /// poll question.
     body: String,
     /// The media proto, in the field `kind.media_field()` names.
     media: Option<&'a Value>,
@@ -454,6 +589,78 @@ fn flow_button(item: &Value) -> Option<MessageButton> {
     }
 }
 
+fn unescape_vcard(value: &str) -> String {
+    value
+        .replace("\\n", " ")
+        .replace("\\N", " ")
+        .replace("\\,", ",")
+        .replace("\\;", ";")
+        .replace("\\\\", "\\")
+}
+
+/// The JID of a `waid` vCard parameter, when it is a phone number.
+fn waid_jid(waid: &str) -> String {
+    let digits = waid.trim();
+    if (7..=15).contains(&digits.len()) && digits.chars().all(|c| c.is_ascii_digit()) {
+        format!("{digits}@s.whatsapp.net")
+    } else {
+        String::new()
+    }
+}
+
+/// The contact of a vCard; `display_name` is the name the message gave it.
+fn shared_contact(display_name: &str, vcard: &str) -> SharedContact {
+    let mut contact = SharedContact {
+        name: display_name.trim().to_owned(),
+        organization: String::new(),
+        phones: Vec::new(),
+    };
+    for line in vcard.lines() {
+        let Some((head, value)) = line.trim().split_once(':') else {
+            continue;
+        };
+        let value = unescape_vcard(value.trim());
+        let mut params = head.split(';');
+        // Address books group properties: `item1.TEL`.
+        let property = params.next().unwrap_or_default();
+        let property = property.rsplit('.').next().unwrap_or_default();
+        match property.to_ascii_uppercase().as_str() {
+            "FN" if contact.name.is_empty() => contact.name = value,
+            "ORG" if contact.organization.is_empty() => {
+                contact.organization = value
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+            }
+            "TEL" if !value.is_empty() => {
+                let jid = params
+                    .filter_map(|param| param.split_once('='))
+                    .find(|(key, _)| key.eq_ignore_ascii_case("waid"))
+                    .map(|(_, waid)| waid_jid(waid))
+                    .unwrap_or_default();
+                let number = if value.chars().all(|c| c.is_ascii_digit()) {
+                    format!("+{value}")
+                } else {
+                    value
+                };
+                if !contact.phones.iter().any(|phone| phone.number == number) {
+                    contact.phones.push(ContactPhone { number, jid });
+                }
+            }
+            _ => {}
+        }
+    }
+    contact
+}
+
+/// The hash a vote names an option by: SHA-256 of its name, in hex.
+pub fn option_hash(name: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(name.as_bytes()))
+}
+
 /// A business message whose kind and media come from its header, a Go
 /// oneof whose media fields are capitalized.
 fn with_header<'a>(
@@ -510,17 +717,20 @@ fn content(message: &Value) -> Content<'_> {
         .find_map(|&(field, kind)| message.get(field).map(|inner| (kind, inner)))
     {
         let body = match kind {
-            MessageKind::Location => match str_at(inner, "name") {
-                "" => format!(
-                    "{}, {}",
-                    inner.get("degreesLatitude").unwrap_or(&Value::Null),
-                    inner.get("degreesLongitude").unwrap_or(&Value::Null)
-                ),
-                name => name.to_owned(),
-            },
-            MessageKind::Contact => str_at(inner, "displayName").to_owned(),
-            MessageKind::Text => str_at(inner, "text").to_owned(),
-            _ => str_at(inner, "caption").to_owned(),
+            // A live location has no place, only the sender's comment.
+            MessageKind::Location => [
+                str_at(inner, "name"),
+                str_at(inner, "address"),
+                str_at(inner, "caption"),
+            ]
+            .into_iter()
+            .find(|text| !text.is_empty())
+            .unwrap_or_default(),
+            MessageKind::Contact => str_at(inner, "displayName"),
+            MessageKind::Event => str_at(inner, "name"),
+            MessageKind::Invite => str_at(inner, "groupName"),
+            MessageKind::Text => str_at(inner, "text"),
+            _ => str_at(inner, "caption"),
         };
         return Content {
             media: kind.media_field().map(|_| inner),
@@ -582,12 +792,7 @@ fn content(message: &Value) -> Content<'_> {
         };
     }
     if let Some(poll) = POLLS.iter().find_map(|f| message.get(*f)) {
-        return Content {
-            buttons: items(poll, "options")
-                .filter_map(|o| button(str_at(o, "optionName"), ""))
-                .collect(),
-            ..Content::new(MessageKind::Poll, str_at(poll, "name"), poll)
-        };
+        return Content::new(MessageKind::Poll, str_at(poll, "name"), poll);
     }
     for &(field, holder, key) in ANSWERS {
         if let Some(inner) = message.get(field) {
@@ -650,20 +855,130 @@ pub struct Shown {
     pub file_name: String,
     pub mime: String,
     pub buttons: Vec<MessageButton>,
-    /// An album's opening message, which is not kept as a message.
-    pub album: bool,
+    /// Not kept as a message: an album's opening message, a poll vote or an
+    /// answer to an event.
+    pub skipped: bool,
 }
 
 pub fn shown(raw: &Value) -> Shown {
-    let content = content(unwrap(raw));
+    let message = unwrap(raw);
+    let content = content(message);
     Shown {
         file_name: content.file_name().to_owned(),
         mime: content.mime().to_owned(),
         kind: content.kind,
         body: content.body,
         buttons: content.buttons,
-        album: content.album,
+        skipped: content.album || UPDATES.iter().any(|field| message.get(*field).is_some()),
     }
+}
+
+/// What a stored message proto (`Message::raw`) shows as a card: a place,
+/// contacts, a poll without its votes, an event or a group invitation.
+pub fn details(raw: &Value) -> Option<Details> {
+    let message = unwrap(raw);
+    let text = |inner: &Value, key: &str| str_at(inner, key).trim().to_owned();
+    if let Some((inner, live)) = MAPS
+        .iter()
+        .find_map(|&field| Some((message.get(field)?, field == "liveLocationMessage")))
+    {
+        return Some(Details::Location {
+            latitude: inner.get("degreesLatitude")?.as_f64()?,
+            longitude: inner.get("degreesLongitude")?.as_f64()?,
+            name: text(inner, "name"),
+            address: text(inner, "address"),
+            caption: match text(inner, "caption") {
+                caption if caption.is_empty() => text(inner, "comment"),
+                caption => caption,
+            },
+            live: live || bool_at(inner, "isLive"),
+            thumbnail: str_at(inner, "JPEGThumbnail").to_owned(),
+        });
+    }
+    if let Some(inner) = message.get("contactMessage") {
+        return Some(Details::Contacts {
+            contacts: vec![shared_contact(
+                str_at(inner, "displayName"),
+                str_at(inner, "vcard"),
+            )],
+        });
+    }
+    if let Some(inner) = message.get("contactsArrayMessage") {
+        return Some(Details::Contacts {
+            contacts: items(inner, "contacts")
+                .map(|c| shared_contact(str_at(c, "displayName"), str_at(c, "vcard")))
+                .collect(),
+        });
+    }
+    if let Some(poll) = POLLS.iter().find_map(|f| message.get(*f)) {
+        return Some(Details::Poll {
+            options: items(poll, "options")
+                .map(|o| str_at(o, "optionName"))
+                .filter(|name| !name.is_empty())
+                .map(|name| PollOption {
+                    name: name.to_owned(),
+                    votes: 0,
+                    mine: false,
+                    voters: Vec::new(),
+                })
+                .collect(),
+            multiple: int_at(poll, "selectableOptionsCount") != 1,
+            voters: 0,
+        });
+    }
+    if let Some(event) = message.get("eventMessage") {
+        let place = event.get("location").unwrap_or(&Value::Null);
+        return Some(Details::Event {
+            description: text(event, "description"),
+            place: match text(place, "name") {
+                name if name.is_empty() => text(place, "address"),
+                name => name,
+            },
+            starts: int_at(event, "startTime"),
+            ends: int_at(event, "endTime"),
+            canceled: bool_at(event, "isCanceled"),
+            call: Some(str_at(event, "joinLink"))
+                .filter(|link| link.to_ascii_lowercase().starts_with("https://"))
+                .unwrap_or_default()
+                .to_owned(),
+        });
+    }
+    if let Some(invite) = message.get("groupInviteMessage") {
+        return Some(Details::Invite {
+            caption: text(invite, "caption"),
+            expires: int_at(invite, "inviteExpiration"),
+        });
+    }
+    None
+}
+
+/// A vote of a poll as the server holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PollVote {
+    pub voter: String,
+    /// Hashes of the options chosen (see `option_hash`); none when the vote
+    /// was withdrawn.
+    pub options: Vec<String>,
+    /// Unix seconds.
+    pub ts: i64,
+}
+
+/// The votes of `GET /polls/{id}/results`.
+pub fn poll_votes(results: &Value) -> Vec<PollVote> {
+    items(results, "votes")
+        .filter_map(|vote| {
+            let voter = bare_jid(str_at(vote, "voterJid"));
+            (!voter.is_empty()).then(|| PollVote {
+                voter,
+                options: items(vote, "selectedOptions")
+                    .filter_map(Value::as_str)
+                    .filter(|hash| !hash.is_empty())
+                    .map(str::to_ascii_lowercase)
+                    .collect(),
+                ts: rfc3339(str_at(vote, "votedAt")),
+            })
+        })
+        .collect()
 }
 
 /// What an audio message shows before it is downloaded.
@@ -760,6 +1075,18 @@ fn parse_body(env: Envelope<'_>, message: &Value) -> Option<Change> {
             sender: if env.from_me { String::new() } else { sender },
             emoji: str_at(reaction, "text").to_owned(),
         });
+    }
+    if let Some(update) = message.get("pollUpdateMessage") {
+        let poll = update
+            .get("pollCreationMessageKey")
+            .map_or("", |key| str_at(key, "ID"));
+        return (!poll.is_empty()).then(|| Change::PollUpdate {
+            chat,
+            poll: poll.to_owned(),
+        });
+    }
+    if UPDATES.iter().any(|field| message.get(*field).is_some()) {
+        return None;
     }
     // A bare group key share, possibly with its envelope's context info.
     if message.get("senderKeyDistributionMessage").is_some()
@@ -1325,11 +1652,265 @@ mod tests {
     }
 
     #[test]
+    fn locations_show_their_place_and_keep_their_map() {
+        let m = new_message(json!({"locationMessage": {
+            "degreesLatitude": -23.5505, "degreesLongitude": -46.6333,
+            "name": "Praça da Sé", "address": "Sé, São Paulo", "JPEGThumbnail": "bWFw",
+            "contextInfo": {"stanzaID": "Q1", "quotedMessage": {"imageMessage": {
+                "JPEGThumbnail": "cGhvdG8=", "caption": "here?"}}}}}));
+        assert_eq!(
+            (m.kind, m.body.as_str()),
+            (MessageKind::Location, "Praça da Sé")
+        );
+        // The map stays; the thumbnail of the photo it answers does not.
+        assert!(
+            m.raw["locationMessage"]["contextInfo"]["quotedMessage"]["imageMessage"]
+                .get("JPEGThumbnail")
+                .is_none()
+        );
+        assert_eq!(
+            details(&m.raw),
+            Some(Details::Location {
+                latitude: -23.5505,
+                longitude: -46.6333,
+                name: "Praça da Sé".into(),
+                address: "Sé, São Paulo".into(),
+                caption: String::new(),
+                live: false,
+                thumbnail: "bWFw".into(),
+            })
+        );
+
+        let m = new_message(
+            json!({"ephemeralMessage": {"message": {"liveLocationMessage": {
+            "degreesLatitude": 1.5, "degreesLongitude": 2.0, "caption": "on my way",
+            "JPEGThumbnail": "x".repeat(MAX_MAP_THUMBNAIL + 1)}}}}),
+        );
+        assert_eq!(
+            (m.kind, m.body.as_str()),
+            (MessageKind::Location, "on my way")
+        );
+        assert_eq!(
+            details(&m.raw),
+            Some(Details::Location {
+                latitude: 1.5,
+                longitude: 2.0,
+                name: String::new(),
+                address: String::new(),
+                caption: "on my way".into(),
+                live: true,
+                // Too large to keep.
+                thumbnail: String::new(),
+            })
+        );
+
+        // A place without a name has no text of its own.
+        let m = new_message(
+            json!({"locationMessage": {"degreesLatitude": 0.0, "degreesLongitude": 0.0}}),
+        );
+        assert_eq!((m.kind, m.body.as_str()), (MessageKind::Location, ""));
+        assert!(details(&m.raw).is_some());
+        assert_eq!(
+            details(&json!({"locationMessage": {"name": "Nowhere"}})),
+            None
+        );
+    }
+
+    fn contacts_of(message: &Message) -> Vec<SharedContact> {
+        match details(&message.raw) {
+            Some(Details::Contacts { contacts }) => contacts,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn phone(number: &str, jid: &str) -> ContactPhone {
+        ContactPhone {
+            number: number.into(),
+            jid: jid.into(),
+        }
+    }
+
+    #[test]
+    fn contacts_are_read_from_their_vcards() {
+        let card = "BEGIN:VCARD\nVERSION:3.0\nN:Silva;Ana;;;\nFN:Ana Silva\n\
+            ORG:Acme\\, Inc.;Sales;\n\
+            item1.TEL;waid=5511988887777:+55 11 98888-7777\nitem1.X-ABLabel:Celular\n\
+            TEL;type=HOME:+55 11 3333-4444\n\
+            TEL;TYPE=CELL;WAID=5511988887777:+55 11 98888-7777\nEND:VCARD";
+        let m = new_message(json!({"contactMessage": {"displayName": "Ana", "vcard": card}}));
+        assert_eq!((m.kind, m.body.as_str()), (MessageKind::Contact, "Ana"));
+        assert_eq!(
+            contacts_of(&m),
+            [SharedContact {
+                name: "Ana".into(),
+                organization: "Acme, Inc., Sales".into(),
+                phones: vec![
+                    phone("+55 11 98888-7777", "5511988887777@s.whatsapp.net"),
+                    phone("+55 11 3333-4444", ""),
+                ],
+            }]
+        );
+
+        // The card the server writes for `/send/contact`, and a card whose
+        // message names nobody.
+        let m = new_message(json!({"contactsArrayMessage": {"displayName": "2 contacts",
+            "contacts": [
+                {"displayName": "Bia", "vcard": "BEGIN:VCARD\nVERSION:3.0\nFN:Bia\n\
+                    TEL;type=CELL;type=VOICE;waid=5521977776666:5521977776666\nEND:VCARD"},
+                {"vcard": "BEGIN:VCARD\r\nFN:Caio\r\nTEL;waid=abc:123\r\nEND:VCARD"}]}}));
+        assert_eq!(m.body, "2 contacts");
+        assert_eq!(
+            contacts_of(&m),
+            [
+                SharedContact {
+                    name: "Bia".into(),
+                    organization: String::new(),
+                    phones: vec![phone("+5521977776666", "5521977776666@s.whatsapp.net")],
+                },
+                SharedContact {
+                    name: "Caio".into(),
+                    organization: String::new(),
+                    phones: vec![phone("+123", "")],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn events_and_group_invitations_are_cards() {
+        let m = new_message(json!({"eventMessage": {"name": "Churrasco",
+            "description": "Traga a bebida", "startTime": 1767323045, "endTime": "1767330245",
+            "location": {"name": "", "address": "Rua A, 10"},
+            "joinLink": "https://call.whatsapp.com/video/x", "isCanceled": true}}));
+        assert_eq!((m.kind, m.body.as_str()), (MessageKind::Event, "Churrasco"));
+        assert_eq!(
+            details(&m.raw),
+            Some(Details::Event {
+                description: "Traga a bebida".into(),
+                place: "Rua A, 10".into(),
+                starts: 1767323045,
+                ends: 1767330245,
+                canceled: true,
+                call: "https://call.whatsapp.com/video/x".into(),
+            })
+        );
+        let m = new_message(json!({"eventMessage": {"name": "Call",
+            "joinLink": "javascript:alert(1)"}}));
+        assert!(matches!(
+            details(&m.raw),
+            Some(Details::Event { call, starts: 0, .. }) if call.is_empty()
+        ));
+
+        let m = new_message(json!({"groupInviteMessage": {"groupJID": "1203@g.us",
+            "groupName": "Família", "caption": "Entra aí", "inviteExpiration": 1767582245,
+            "inviteCode": "abc", "JPEGThumbnail": "cGhvdG8="}}));
+        assert_eq!((m.kind, m.body.as_str()), (MessageKind::Invite, "Família"));
+        assert!(m.raw["groupInviteMessage"].get("JPEGThumbnail").is_none());
+        assert_eq!(
+            details(&m.raw),
+            Some(Details::Invite {
+                caption: "Entra aí".into(),
+                expires: 1767582245,
+            })
+        );
+        assert_eq!(details(&json!({"conversation": "hi"})), None);
+    }
+
+    fn poll_of(message: &Message) -> (Vec<String>, bool) {
+        match details(&message.raw) {
+            Some(Details::Poll {
+                options,
+                multiple,
+                voters: 0,
+            }) => (options.into_iter().map(|o| o.name).collect(), multiple),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn polls_show_their_options_and_votes_are_not_messages() {
+        let options = json!([{"optionName": "Yes"}, {"optionName": "No"}, {"optionName": ""}]);
+        for (message, multiple) in [
+            (
+                json!({"pollCreationMessage": {"name": "Lunch?", "options": options,
+                    "selectableOptionsCount": 0}}),
+                true,
+            ),
+            (
+                json!({"pollCreationMessageV4": {"message": {"pollCreationMessage": {
+                    "name": "Lunch?", "options": options, "selectableOptionsCount": 1}}}}),
+                false,
+            ),
+            (
+                json!({"pollCreationMessageV6": {"name": "Lunch?", "options": options}}),
+                true,
+            ),
+        ] {
+            let m = new_message(message);
+            assert_eq!((m.kind, m.body.as_str()), (MessageKind::Poll, "Lunch?"));
+            // Options are part of the card, not buttons.
+            assert!(m.buttons.is_empty());
+            assert_eq!(
+                poll_of(&m),
+                (vec!["Yes".to_owned(), "No".to_owned()], multiple)
+            );
+        }
+
+        let vote = json!({"pollUpdateMessage": {
+            "pollCreationMessageKey": {"ID": "P1", "fromMe": true, "remoteJID": "551@s.whatsapp.net"},
+            "vote": {"encPayload": "eA==", "encIV": "eQ=="}}});
+        assert_eq!(
+            single(parse(&live(vote.clone()))),
+            Change::PollUpdate {
+                chat: "551@s.whatsapp.net".into(),
+                poll: "P1".into()
+            }
+        );
+        assert!(shown(&vote).skipped);
+        // A vote naming no poll, and an answer to an event.
+        for hidden in [
+            json!({"pollUpdateMessage": {"vote": {}}}),
+            json!({"encEventResponseMessage": {"encPayload": "eA=="}}),
+        ] {
+            assert_eq!(parse(&live(hidden.clone())), Event::Changes(vec![]));
+            assert!(shown(&hidden).skipped);
+        }
+    }
+
+    #[test]
+    fn poll_results_name_each_voter_and_the_options_chosen() {
+        assert_eq!(
+            option_hash("Yes"),
+            "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e"
+        );
+        let results = json!({"pollMessageId": "P1", "totalVotes": 2, "votes": [
+            {"voterJid": "552:7@s.whatsapp.net", "selectedOptions": ["AB", ""],
+             "votedAt": "2026-01-02T03:04:05Z"},
+            {"voterJid": "9@lid", "selectedOptions": [], "votedAt": "2026-01-02T03:04:06Z"},
+            {"voterJid": "", "selectedOptions": ["cd"]}]});
+        assert_eq!(
+            poll_votes(&results),
+            [
+                PollVote {
+                    voter: "552@s.whatsapp.net".into(),
+                    options: vec!["ab".into()],
+                    ts: 1767323045
+                },
+                PollVote {
+                    voter: "9@lid".into(),
+                    options: vec![],
+                    ts: 1767323046
+                },
+            ]
+        );
+        assert_eq!(poll_votes(&json!({"error": "No votes found"})), []);
+    }
+
+    #[test]
     fn polls_and_answers_to_business_buttons() {
         let m = new_message(json!({"pollCreationMessageV3": {"name": "Lunch?",
             "options": [{"optionName": "Yes"}, {"optionName": "No"}], "selectableOptionsCount": 1}}));
         assert_eq!((m.kind, m.body.as_str()), (MessageKind::Poll, "Lunch?"));
-        assert_eq!(buttons(&m), [("Yes", ""), ("No", "")]);
 
         // An answer quotes the business message it answers.
         let m = new_message(json!({"buttonsResponseMessage": {

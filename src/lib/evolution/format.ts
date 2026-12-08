@@ -19,6 +19,8 @@ export function kindLabel(kind: MessageKind, t: Translate): string {
     location: t("Location"),
     contact: t("Contact"),
     poll: t("Poll"),
+    event: t("Event"),
+    invite: t("Group invitation"),
     unsupported: t("Unsupported message"),
   }[kind];
 }

@@ -274,6 +274,8 @@ pub fn run() {
             evocmd::evo_discard,
             evocmd::evo_send_file,
             evocmd::evo_send_pasted,
+            evocmd::evo_poll_vote,
+            evocmd::evo_poll_refresh,
             evocmd::evo_react,
             evocmd::evo_edit,
             evocmd::evo_delete,

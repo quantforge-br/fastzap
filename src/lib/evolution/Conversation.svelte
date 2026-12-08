@@ -7,6 +7,8 @@
   import { errorMessage, evolution, type ChatMessage, type ChatSummary } from "$lib/ipc";
 
   import Avatar from "./Avatar.svelte";
+  import ContactCard from "./ContactCard.svelte";
+  import EventCard from "./EventCard.svelte";
   import {
     bubbleTime,
     dayLabel,
@@ -20,7 +22,9 @@
     statusIcon,
   } from "./format";
   import Icon, { type IconName } from "./Icon.svelte";
+  import LocationCard from "./LocationCard.svelte";
   import { fileBase64, MAX_UPLOAD_BYTES, pastedFiles, pastedName } from "./paste";
+  import PollCard from "./PollCard.svelte";
   import VoiceMessage from "./VoiceMessage.svelte";
   import { nextAudio } from "./voice";
 
@@ -32,6 +36,7 @@
     version = 0,
     online,
     onclose,
+    onopenchat,
   }: {
     accountId: number;
     chat: ChatSummary;
@@ -42,6 +47,8 @@
     version?: number;
     online: boolean;
     onclose: () => void;
+    /** Open the chat with a shared contact. */
+    onopenchat: (jid: string) => void;
   } = $props();
 
   const PAGE = 50;
@@ -162,6 +169,7 @@
       menu = null;
       chatMenu = false;
       emojiPicker = false;
+      polled.clear();
       atBottom = true;
       media = {};
       mediaErrors = {};
@@ -336,6 +344,32 @@
     } finally {
       sendingFiles = false;
     }
+  }
+
+  async function vote(m: ChatMessage, options: string[]) {
+    failure = "";
+    try {
+      await evolution.pollVote(target, m.id, options);
+    } catch (e) {
+      failure = errorMessage(e);
+      throw e;
+    }
+  }
+
+  // Votes cast while the chat was not followed are read when its poll shows,
+  // once per poll and chat opened.
+  const polled = new Set<string>();
+
+  function pollVotes(node: HTMLElement, m: ChatMessage) {
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      observer.disconnect();
+      if (!online || polled.has(m.id)) return;
+      polled.add(m.id);
+      evolution.pollRefresh(target, m.id).catch(() => {});
+    });
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
   }
 
   async function attach() {
@@ -526,12 +560,20 @@
     return { destroy: () => observer.disconnect() };
   }
 
-  const canChange = (m: ChatMessage) =>
-    m.from_me && !m.revoked && (m.status === "sent" || m.status === "delivered" || m.status === "read");
+  const delivered = (m: ChatMessage) => m.status === "sent" || m.status === "delivered" || m.status === "read";
+  const canChange = (m: ChatMessage) => m.from_me && !m.revoked && delivered(m);
   const visual = (m: ChatMessage) => !m.revoked && (m.kind === "image" || m.kind === "video" || m.kind === "sticker");
-  const caption = (m: ChatMessage) => (m.body && !(m.kind === "document" && m.body === m.file_name) ? m.body : "");
+  // A card shows its own text; a document's name is not a caption.
+  const caption = (m: ChatMessage) =>
+    m.body && !m.details && !(m.kind === "document" && m.body === m.file_name) ? m.body : "";
   const MEDIA_KINDS = new Set<ChatMessage["kind"]>(["image", "video", "audio", "document", "sticker"]);
-  const KIND_ICONS: Partial<Record<ChatMessage["kind"], IconName>> = { location: "location", contact: "person", poll: "poll" };
+  const KIND_ICONS: Partial<Record<ChatMessage["kind"], IconName>> = {
+    location: "location",
+    contact: "person",
+    poll: "poll",
+    event: "event",
+    invite: "group",
+  };
 </script>
 
 <svelte:window onclick={onWindowClick} onkeydown={onWindowKeydown} />
@@ -655,6 +697,36 @@
                   <span class="doc-name">{m.file_name || kindLabel(m.kind, t)}</span>
                   <Icon name="download" size={22} />
                 </button>
+              {:else if m.details?.type === "location"}
+                <LocationCard place={m.details} onopen={openLink} />
+              {:else if m.details?.type === "contacts"}
+                <ContactCard
+                  {accountId}
+                  card={m.details}
+                  onmessage={onopenchat}
+                  oncopy={(text) => act(() => navigator.clipboard.writeText(text))}
+                />
+              {:else if m.details?.type === "poll"}
+                <div use:pollVotes={m}>
+                  <PollCard
+                    question={m.body}
+                    poll={m.details}
+                    disabled={!online || !delivered(m)}
+                    onvote={(options) => vote(m, options)}
+                  />
+                </div>
+              {:else if m.details?.type === "event"}
+                <EventCard name={m.body} event={m.details} onopen={openLink} />
+              {:else if m.details?.type === "invite"}
+                <div class="invite">
+                  <Avatar group size={44} />
+                  <div class="invite-lines">
+                    <span class="invite-label">{kindLabel(m.kind, t)}</span>
+                    <strong>{m.body}</strong>
+                    {#if m.details.caption}<span>{m.details.caption}</span>{/if}
+                    <span>{t("Open it on your phone to join.")}</span>
+                  </div>
+                </div>
               {:else if m.kind !== "text"}
                 <span class="kind">
                   <Icon name={KIND_ICONS[m.kind] ?? "alert"} size={18} />
@@ -673,7 +745,7 @@
                 <p class="text">{@render meta(m)}</p>
               {/if}
               {#if m.buttons.length}
-                <div class="buttons" class:poll={m.kind === "poll"}>
+                <div class="buttons">
                   {#each m.buttons as b, i (i)}
                     {#if b.url}
                       <a href={b.url} onclick={(e) => openLink(e, b.url)}><Icon name="external" size={18} />{b.text}</a>
@@ -1307,6 +1379,34 @@
     gap: 6px;
     color: var(--wa-secondary);
   }
+  .invite {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 300px;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 10px;
+    border-radius: 6px;
+    background: var(--wa-quote-bg);
+  }
+  .invite-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    color: var(--wa-secondary);
+    font-size: 13px;
+  }
+  .invite-lines strong {
+    color: var(--wa-text);
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .invite-label {
+    color: var(--wa-green);
+    font-weight: 600;
+  }
   /* Business buttons and list rows; only links act here. */
   .buttons {
     display: grid;
@@ -1330,21 +1430,6 @@
   }
   .buttons a:hover {
     text-decoration: underline;
-  }
-  .buttons.poll > * {
-    justify-content: flex-start;
-    padding: 5px 2px;
-    border-top: 0;
-    color: var(--wa-text);
-    text-align: left;
-  }
-  .buttons.poll > *::before {
-    content: "";
-    flex: none;
-    width: 14px;
-    height: 14px;
-    border: 2px solid var(--wa-secondary);
-    border-radius: 50%;
   }
   .reactions {
     position: absolute;

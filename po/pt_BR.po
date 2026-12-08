@@ -6167,6 +6167,91 @@ msgstr ""
 "As contas Evolution Go são adicionadas em Configurações → Contas depois "
 "desta configuração."
 
+#: src-tauri/src/commands/evolution.rs
+msgid "This poll is not available."
+msgstr "Esta enquete não está disponível."
+
+#: src-tauri/src/commands/evolution.rs
+msgid "This poll has no such option."
+msgstr "Esta enquete não tem essa opção."
+
+#: src-tauri/src/commands/evolution.rs
+msgid "This poll takes a single answer."
+msgstr "Esta enquete aceita uma única resposta."
+
+#: src-tauri/src/commands/evolution.rs
+msgid "This server cannot vote in polls."
+msgstr "Este servidor não consegue votar em enquetes."
+
+#: src-tauri/src/evolution/mod.rs src/lib/evolution/format.ts
+#: src/lib/evolution/EventCard.svelte
+msgid "Event"
+msgstr "Evento"
+
+#: src-tauri/src/evolution/mod.rs src/lib/evolution/format.ts
+msgid "Group invitation"
+msgstr "Convite para grupo"
+
+#: src/lib/evolution/ContactCard.svelte
+msgid "Message"
+msgstr "Conversar"
+
+#: src/lib/evolution/ContactCard.svelte
+msgid "Copy number"
+msgstr "Copiar número"
+
+#: src/lib/evolution/ContactCard.svelte
+msgid "View all {count} contact"
+msgid_plural "View all {count} contacts"
+msgstr[0] "Ver {count} contato"
+msgstr[1] "Ver todos os {count} contatos"
+
+#: src/lib/evolution/Conversation.svelte
+msgid "Open it on your phone to join."
+msgstr "Abra no celular para entrar."
+
+#: src/lib/evolution/EventCard.svelte
+msgid "Canceled"
+msgstr "Cancelado"
+
+#: src/lib/evolution/EventCard.svelte
+msgid "Join call"
+msgstr "Entrar na ligação"
+
+#: src/lib/evolution/LocationCard.svelte
+msgid "Open in maps"
+msgstr "Abrir no mapa"
+
+#: src/lib/evolution/LocationCard.svelte
+msgid "Live location"
+msgstr "Localização em tempo real"
+
+#: src/lib/evolution/LocationCard.svelte
+msgid "Follow it on your phone."
+msgstr "Acompanhe pelo celular."
+
+#: src/lib/evolution/PollCard.svelte
+msgid "Select one or more"
+msgstr "Selecione uma ou mais opções"
+
+#: src/lib/evolution/PollCard.svelte
+msgid "Select one"
+msgstr "Selecione uma opção"
+
+#: src/lib/evolution/PollCard.svelte
+msgid "Hide votes"
+msgstr "Ocultar votos"
+
+#: src/lib/evolution/PollCard.svelte
+msgid "View votes"
+msgstr "Mostrar votos"
+
+#: src/lib/evolution/PollCard.svelte
+msgid "{count} vote"
+msgid_plural "{count} votes"
+msgstr[0] "{count} voto"
+msgstr[1] "{count} votos"
+
 #~ msgid ""
 #~ "Show only chat avatars at a fixed width. Resizing is unavailable while "
 #~ "enabled."

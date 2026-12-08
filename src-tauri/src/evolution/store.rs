@@ -13,8 +13,8 @@ use ts_rs::TS;
 
 use super::client::ArchivedChat;
 use super::model::{
-    Change, Event, History, Message, MessageButton, MessageKind, Receipt, Status, audio_info,
-    bare_jid, is_lid, is_phone, quote_of_raw, shown,
+    Change, Details, Event, History, Message, MessageButton, MessageKind, PollVote, Receipt,
+    Status, audio_info, bare_jid, details, is_lid, is_phone, option_hash, quote_of_raw, shown,
 };
 
 pub type StoreResult<T> = Result<T, rusqlite::Error>;
@@ -71,6 +71,16 @@ CREATE TABLE IF NOT EXISTS reactions (
     sender TEXT NOT NULL,
     emoji TEXT NOT NULL,
     PRIMARY KEY (chat, target, sender)
+);
+-- The newest vote of each voter in a poll; `voter` is empty for our own and
+-- `options` is a JSON list of option hashes (see `model::option_hash`).
+CREATE TABLE IF NOT EXISTS poll_votes (
+    chat TEXT NOT NULL,
+    poll TEXT NOT NULL,
+    voter TEXT NOT NULL,
+    options TEXT NOT NULL DEFAULT '[]',
+    ts INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (chat, poll, voter)
 );
 CREATE TABLE IF NOT EXISTS contacts (
     jid TEXT PRIMARY KEY,
@@ -177,6 +187,8 @@ pub struct ChatMessage {
     pub file_name: String,
     pub mime: String,
     pub buttons: Vec<MessageButton>,
+    /// The card of a location, contact, poll, event or invitation.
+    pub details: Option<Details>,
     /// Audio duration; 0 when unknown or not an audio.
     pub seconds: u32,
     /// Audio loudness per bar (0–100); empty when unknown.
@@ -219,6 +231,9 @@ pub struct Applied {
     /// A contact's push name changed, which renames chats without touching
     /// their messages.
     pub names: bool,
+    /// Polls voted in just now, as `(chat, poll)`: their votes must be read
+    /// from the server.
+    pub polls: Vec<(String, String)>,
 }
 
 impl Applied {
@@ -305,7 +320,13 @@ impl ChatStore {
         if (1..9).contains(&version) {
             merge_broadcast_lists(&conn)?;
         }
-        conn.pragma_update(None, "user_version", 9)?;
+        // Version 9 stores kept poll votes and event answers as unsupported
+        // messages and poll options as buttons; events and invitations were
+        // unsupported.
+        if (1..10).contains(&version) {
+            reread_cards_and_buttons(&conn)?;
+        }
+        conn.pragma_update(None, "user_version", 10)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -345,8 +366,8 @@ impl ChatStore {
         let cleared = current.is_some_and(|c| c != value);
         if cleared {
             tx.execute_batch(
-                "DELETE FROM reactions; DELETE FROM messages; DELETE FROM chats;
-                 DELETE FROM contacts; DELETE FROM lid_map;",
+                "DELETE FROM reactions; DELETE FROM poll_votes; DELETE FROM messages;
+                 DELETE FROM chats; DELETE FROM contacts; DELETE FROM lid_map;",
             )?;
             let mut stmt = tx.prepare("SELECT key FROM meta")?;
             let keys: Vec<String> = stmt
@@ -565,6 +586,44 @@ impl ChatStore {
         tx.commit()
     }
 
+    /// Store the votes of a poll as the server served them. A voter's newest
+    /// vote wins, and a vote already held is never dropped: the server only
+    /// serves the votes it saw. Returns whether anything changed.
+    pub fn set_poll_votes(&self, chat: &str, poll: &str, votes: &[PollVote]) -> StoreResult<bool> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        let chat = canonical(&tx, chat)?;
+        let own = own_chat(&tx)?;
+        let mut changed = false;
+        for vote in votes {
+            let voter = canonical(&tx, &vote.voter)?;
+            let voter = if own.as_deref() == Some(voter.as_str()) {
+                ""
+            } else {
+                voter.as_str()
+            };
+            changed |= upsert_vote(&tx, &chat, poll, voter, &vote.options, vote.ts)?;
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
+    /// Record our own vote: the names of the options chosen, none to
+    /// withdraw it.
+    pub fn set_own_vote(
+        &self,
+        chat: &str,
+        poll: &str,
+        options: &[String],
+        ts: i64,
+    ) -> StoreResult<()> {
+        let conn = self.conn.lock().unwrap();
+        let chat = canonical(&conn, chat)?;
+        let hashes: Vec<String> = options.iter().map(|name| option_hash(name)).collect();
+        upsert_vote(&conn, &chat, poll, "", &hashes, ts)?;
+        Ok(())
+    }
+
     /// Returns whether the name changed.
     pub fn set_push_name(&self, jid: &str, name: &str) -> StoreResult<bool> {
         let conn = self.conn.lock().unwrap();
@@ -709,6 +768,7 @@ impl ChatStore {
                 resolve_quote(&conn, chat, own_jid.as_deref(), quote)?;
             }
             message.reactions = reactions(&conn, chat, &message.id)?;
+            tally_votes(&conn, message)?;
         }
         Ok(list)
     }
@@ -716,12 +776,17 @@ impl ChatStore {
     pub fn message(&self, chat: &str, id: &str) -> StoreResult<Option<ChatMessage>> {
         let conn = self.conn.lock().unwrap();
         let chat = canonical(&conn, chat)?;
-        conn.query_row(
-            "SELECT * FROM messages WHERE chat = ?1 AND id = ?2",
-            params![chat, id],
-            row_to_message,
-        )
-        .optional()
+        let mut message = conn
+            .query_row(
+                "SELECT * FROM messages WHERE chat = ?1 AND id = ?2",
+                params![chat, id],
+                row_to_message,
+            )
+            .optional()?;
+        if let Some(message) = &mut message {
+            tally_votes(&conn, message)?;
+        }
+        Ok(message)
     }
 
     /// The proto message (for `/message/downloadmedia`) and cached file.
@@ -847,12 +912,15 @@ fn learn_lid(conn: &Connection, lid: &str, pn: &str) -> StoreResult<bool> {
         "UPDATE messages SET sender = ?2 WHERE sender = ?1",
         "UPDATE OR IGNORE reactions SET chat = ?2 WHERE chat = ?1",
         "UPDATE OR IGNORE reactions SET sender = ?2 WHERE sender = ?1",
+        "UPDATE OR IGNORE poll_votes SET chat = ?2 WHERE chat = ?1",
+        "UPDATE OR IGNORE poll_votes SET voter = ?2 WHERE voter = ?1",
     ] {
         conn.execute(sql, params![lid, pn])?;
     }
     for sql in [
         "DELETE FROM messages WHERE chat = ?",
         "DELETE FROM reactions WHERE chat = ?1 OR sender = ?1",
+        "DELETE FROM poll_votes WHERE chat = ?1 OR voter = ?1",
     ] {
         conn.execute(sql, [lid])?;
     }
@@ -1004,8 +1072,86 @@ fn reactions(conn: &Connection, chat: &str, target: &str) -> StoreResult<Vec<Rea
     rows.collect()
 }
 
+/// Store `voter`'s vote unless a newer one is held. Returns whether the
+/// options held for the voter changed.
+fn upsert_vote(
+    conn: &Connection,
+    chat: &str,
+    poll: &str,
+    voter: &str,
+    options: &[String],
+    ts: i64,
+) -> StoreResult<bool> {
+    let chosen: BTreeSet<&str> = options.iter().map(String::as_str).collect();
+    let chosen = json!(chosen).to_string();
+    let held: Option<(String, i64)> = conn
+        .query_row(
+            "SELECT options, ts FROM poll_votes WHERE chat = ?1 AND poll = ?2 AND voter = ?3",
+            params![chat, poll, voter],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if held.as_ref().is_some_and(|(_, at)| *at > ts) {
+        return Ok(false);
+    }
+    conn.execute(
+        "INSERT INTO poll_votes (chat, poll, voter, options, ts) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (chat, poll, voter) DO UPDATE SET options = excluded.options, ts = excluded.ts",
+        params![chat, poll, voter, chosen, ts],
+    )?;
+    Ok(held.is_none_or(|(options, _)| options != chosen))
+}
+
+/// Count the votes held for a poll message into its options.
+fn tally_votes(conn: &Connection, message: &mut ChatMessage) -> StoreResult<()> {
+    let Some(Details::Poll {
+        options, voters, ..
+    }) = &mut message.details
+    else {
+        return Ok(());
+    };
+    let votes = conn
+        .prepare_cached(
+            "SELECT voter, options FROM poll_votes WHERE chat = ?1 AND poll = ?2
+             ORDER BY ts, voter",
+        )?
+        .query_map(params![message.chat, message.id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<StoreResult<Vec<_>>>()?;
+    let hashes: Vec<String> = options.iter().map(|o| option_hash(&o.name)).collect();
+    for (voter, chosen) in votes {
+        let chosen: Vec<String> = serde_json::from_str(&chosen).unwrap_or_default();
+        let mut voted = false;
+        for (option, hash) in options.iter_mut().zip(&hashes) {
+            if !chosen.contains(hash) {
+                continue;
+            }
+            voted = true;
+            option.votes += 1;
+            if voter.is_empty() {
+                option.mine = true;
+            } else {
+                option.voters.push(display_name(conn, &voter)?);
+            }
+        }
+        *voters += u32::from(voted);
+    }
+    Ok(())
+}
+
 fn row_to_message(r: &Row<'_>) -> rusqlite::Result<ChatMessage> {
     let quote_id: String = r.get("quote_id")?;
+    let kind = MessageKind::parse(&r.get::<_, String>("kind")?);
+    let revoked: bool = r.get("revoked")?;
+    // Only cards read their proto again.
+    let card = if kind.is_card() && !revoked {
+        serde_json::from_str::<Value>(&r.get::<_, String>("raw")?)
+            .ok()
+            .and_then(|raw| details(&raw))
+    } else {
+        None
+    };
     Ok(ChatMessage {
         seq: r.get("seq")?,
         id: r.get("id")?,
@@ -1014,11 +1160,12 @@ fn row_to_message(r: &Row<'_>) -> rusqlite::Result<ChatMessage> {
         sender_name: String::new(),
         from_me: r.get("from_me")?,
         ts: r.get("ts")?,
-        kind: MessageKind::parse(&r.get::<_, String>("kind")?),
+        kind,
         body: r.get("body")?,
         file_name: r.get("file_name")?,
         mime: r.get("mime")?,
         buttons: serde_json::from_str(&r.get::<_, String>("buttons")?).unwrap_or_default(),
+        details: card,
         seconds: r.get("seconds")?,
         waveform: r.get("waveform")?,
         voice: r.get("voice")?,
@@ -1038,7 +1185,7 @@ fn row_to_message(r: &Row<'_>) -> rusqlite::Result<ChatMessage> {
             .transpose()?,
         status: rank_status(r.get("status")?),
         edited: r.get("edited")?,
-        revoked: r.get("revoked")?,
+        revoked,
         reactions: Vec::new(),
     })
 }
@@ -1162,6 +1309,52 @@ fn reread_unsupported(conn: &Connection) -> StoreResult<()> {
     if !has_column {
         tx.execute_batch("ALTER TABLE messages ADD COLUMN buttons TEXT NOT NULL DEFAULT '[]'")?;
     }
+    reread(&tx)?;
+    tx.pragma_update(None, "user_version", 5)?;
+    tx.commit()
+}
+
+/// Read again what was stored as unsupported (events, invitations and newer
+/// polls are cards now; poll votes and event answers are no messages and are
+/// dropped) and the buttons of every message: poll options are no longer
+/// buttons. In one transaction with the version bump.
+fn reread_cards_and_buttons(conn: &Connection) -> StoreResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    reread(&tx)?;
+    reread_buttons(&tx)?;
+    tx.pragma_update(None, "user_version", 10)?;
+    tx.commit()
+}
+
+/// Read the buttons of every message that has some again from its proto.
+fn reread_buttons(tx: &Connection) -> StoreResult<()> {
+    let mut found = Vec::new();
+    {
+        let mut select = tx.prepare(
+            "SELECT seq, raw FROM messages WHERE buttons <> '[]' AND kind <> 'unsupported'",
+        )?;
+        let mut rows = select.query([])?;
+        while let Some(row) = rows.next()? {
+            let raw: String = row.get(1)?;
+            let raw = serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null);
+            found.push((
+                row.get::<_, i64>(0)?,
+                json!(shown(&raw).buttons).to_string(),
+            ));
+        }
+    }
+    for (seq, buttons) in found {
+        tx.execute(
+            "UPDATE messages SET buttons = ?2 WHERE seq = ?1",
+            params![seq, buttons],
+        )?;
+    }
+    Ok(())
+}
+
+/// Read the messages stored as unsupported, and the quotes of them, again
+/// from their protos. What is no message of its own is deleted.
+fn reread(tx: &Connection) -> StoreResult<()> {
     let mut chats = BTreeSet::new();
     let mut found = Vec::new();
     {
@@ -1174,13 +1367,13 @@ fn reread_unsupported(conn: &Connection) -> StoreResult<()> {
                 continue;
             };
             let now = shown(&raw);
-            if now.album || now.kind != MessageKind::Unsupported {
+            if now.skipped || now.kind != MessageKind::Unsupported {
                 found.push((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, now));
             }
         }
     }
     for (seq, chat, now) in found {
-        if now.album {
+        if now.skipped {
             tx.execute("DELETE FROM messages WHERE seq = ?", [seq])?;
         } else {
             tx.execute(
@@ -1220,10 +1413,9 @@ fn reread_unsupported(conn: &Connection) -> StoreResult<()> {
         )?;
     }
     for chat in chats {
-        refresh_preview(&tx, &chat)?;
+        refresh_preview(tx, &chat)?;
     }
-    tx.pragma_update(None, "user_version", 5)?;
-    tx.commit()
+    Ok(())
 }
 
 /// Add the audio columns and fill them from the stored protos, in one
@@ -1434,7 +1626,9 @@ fn canonical_change(conn: &Connection, change: &Change) -> StoreResult<Change> {
             *chat = canonical(conn, chat)?;
             *sender = canonical(conn, sender)?;
         }
-        Change::Edit { chat, .. } | Change::Revoke { chat, .. } => *chat = canonical(conn, chat)?,
+        Change::Edit { chat, .. }
+        | Change::Revoke { chat, .. }
+        | Change::PollUpdate { chat, .. } => *chat = canonical(conn, chat)?,
         Change::Alias { .. } => {}
     }
     Ok(change)
@@ -1544,6 +1738,12 @@ fn apply_change(
             refresh_preview(conn, &m.chat)?;
             out.touch(&m.chat);
         }
+        Change::PollUpdate { chat, poll } => {
+            let voted = (chat.clone(), poll.clone());
+            if live && !out.polls.contains(&voted) {
+                out.polls.push(voted);
+            }
+        }
         Change::Reaction {
             chat,
             target,
@@ -1578,10 +1778,12 @@ fn apply_change(
                  WHERE chat = ?1 AND id = ?2",
                 params![chat, target],
             )?;
-            conn.execute(
+            for sql in [
                 "DELETE FROM reactions WHERE chat = ?1 AND target = ?2",
-                params![chat, target],
-            )?;
+                "DELETE FROM poll_votes WHERE chat = ?1 AND poll = ?2",
+            ] {
+                conn.execute(sql, params![chat, target])?;
+            }
             refresh_preview(conn, chat)?;
             out.touch(chat);
         }
@@ -2566,7 +2768,7 @@ CREATE TABLE IF NOT EXISTS meta (
             .unwrap()
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
     }
 
     #[test]
@@ -2921,5 +3123,349 @@ CREATE TABLE IF NOT EXISTS meta (
         };
         store.apply(&[Change::New(m)], true, None).unwrap();
         assert_eq!(store.messages(CHAT, None, 10).unwrap()[0].buttons, [button]);
+    }
+
+    const GROUP: &str = "1203@g.us";
+
+    fn poll(id: &str, options: &[&str], single: bool) -> Message {
+        let options: Vec<Value> = options
+            .iter()
+            .map(|name| json!({"optionName": name}))
+            .collect();
+        Message {
+            chat: GROUP.into(),
+            kind: MessageKind::Poll,
+            raw: json!({"pollCreationMessageV3": {"name": "Lunch?", "options": options,
+                "selectableOptionsCount": u8::from(single)}}),
+            ..message(id, 1, false, "Lunch?")
+        }
+    }
+
+    fn vote(voter: &str, options: &[&str], ts: i64) -> PollVote {
+        PollVote {
+            voter: voter.into(),
+            options: options.iter().map(|name| option_hash(name)).collect(),
+            ts,
+        }
+    }
+
+    /// An option of a poll as `(name, votes, mine, voters)`.
+    type Counted = (String, u32, bool, Vec<String>);
+
+    /// The options of the poll `id` and how many people voted.
+    fn tally(store: &ChatStore, id: &str) -> (Vec<Counted>, u32) {
+        match store.message(GROUP, id).unwrap().unwrap().details {
+            Some(Details::Poll {
+                options, voters, ..
+            }) => (
+                options
+                    .into_iter()
+                    .map(|o| (o.name, o.votes, o.mine, o.voters))
+                    .collect(),
+                voters,
+            ),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn counted(name: &str, votes: u32, mine: bool, voters: &[&str]) -> Counted {
+        (
+            name.into(),
+            votes,
+            mine,
+            voters.iter().map(|v| (*v).to_owned()).collect(),
+        )
+    }
+
+    #[test]
+    fn poll_votes_are_counted_into_the_options() {
+        let store = ChatStore::in_memory().unwrap();
+        store.set_meta(BIND_OWNER, "5599").unwrap();
+        store
+            .set_contacts(&[("5521@s.whatsapp.net".into(), "Bia".into())])
+            .unwrap();
+        store
+            .apply(&[Change::New(poll("P", &["Yes", "No"], false))], true, None)
+            .unwrap();
+        assert_eq!(
+            tally(&store, "P"),
+            (
+                vec![counted("Yes", 0, false, &[]), counted("No", 0, false, &[])],
+                0
+            )
+        );
+
+        let votes = [
+            vote("5521@s.whatsapp.net", &["Yes", "No"], 10),
+            vote("5531@s.whatsapp.net", &["No"], 11),
+            // Ours, from the phone; and a vote for an option the poll lacks.
+            vote("5599@s.whatsapp.net", &["Yes"], 12),
+            vote("5541@s.whatsapp.net", &["Maybe"], 13),
+        ];
+        assert!(store.set_poll_votes(GROUP, "P", &votes).unwrap());
+        // The same votes again change nothing.
+        assert!(!store.set_poll_votes(GROUP, "P", &votes).unwrap());
+        assert_eq!(
+            tally(&store, "P"),
+            (
+                vec![
+                    counted("Yes", 2, true, &["Bia"]),
+                    counted("No", 2, false, &["Bia", "+5531"])
+                ],
+                3
+            )
+        );
+        // The page read carries the same counts.
+        let listed = &store.messages(GROUP, None, 10).unwrap()[0];
+        assert!(matches!(
+            &listed.details,
+            Some(Details::Poll {
+                voters: 3,
+                multiple: true,
+                ..
+            })
+        ));
+
+        // A newer vote replaces the voter's, an older one does not, and a
+        // voter the server no longer lists keeps the vote held.
+        let later = [
+            vote("5521@s.whatsapp.net", &[], 20),
+            vote("5531@s.whatsapp.net", &["Yes"], 5),
+        ];
+        assert!(store.set_poll_votes(GROUP, "P", &later).unwrap());
+        assert_eq!(
+            tally(&store, "P"),
+            (
+                vec![
+                    counted("Yes", 1, true, &[]),
+                    counted("No", 1, false, &["+5531"])
+                ],
+                2
+            )
+        );
+
+        // Our own vote, and its withdrawal.
+        store
+            .set_own_vote(GROUP, "P", &["No".to_owned()], 30)
+            .unwrap();
+        assert_eq!(
+            tally(&store, "P").0,
+            [
+                counted("Yes", 0, false, &[]),
+                counted("No", 2, true, &["+5531"])
+            ]
+        );
+        store.set_own_vote(GROUP, "P", &[], 31).unwrap();
+        assert_eq!(tally(&store, "P").1, 1);
+
+        // Deleting the poll forgets its votes.
+        store
+            .apply(
+                &[Change::Revoke {
+                    chat: GROUP.into(),
+                    target: "P".into(),
+                }],
+                true,
+                None,
+            )
+            .unwrap();
+        assert!(
+            store
+                .message(GROUP, "P")
+                .unwrap()
+                .unwrap()
+                .details
+                .is_none()
+        );
+        let held: i64 = store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM poll_votes", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(held, 0);
+    }
+
+    #[test]
+    fn votes_under_a_lid_count_for_the_phone_number() {
+        let store = ChatStore::in_memory().unwrap();
+        store
+            .apply(&[Change::New(poll("P", &["Yes", "No"], true))], true, None)
+            .unwrap();
+        store
+            .set_poll_votes(GROUP, "P", &[vote("77@lid", &["Yes"], 10)])
+            .unwrap();
+        // The phone number is learned later; its own vote is the newer one.
+        store
+            .apply(
+                &[Change::Alias {
+                    lid: "77@lid".into(),
+                    pn: "5521@s.whatsapp.net".into(),
+                }],
+                true,
+                None,
+            )
+            .unwrap();
+        store
+            .set_poll_votes(GROUP, "P", &[vote("77:3@lid", &["No"], 11)])
+            .unwrap();
+        assert_eq!(
+            tally(&store, "P"),
+            (
+                vec![
+                    counted("Yes", 0, false, &[]),
+                    counted("No", 1, false, &["+5521"])
+                ],
+                1
+            )
+        );
+    }
+
+    #[test]
+    fn live_votes_ask_for_the_polls_results() {
+        let store = ChatStore::in_memory().unwrap();
+        let voted = Change::PollUpdate {
+            chat: GROUP.into(),
+            poll: "P".into(),
+        };
+        let applied = store
+            .apply(&[voted.clone(), voted.clone()], true, None)
+            .unwrap();
+        assert_eq!(applied.polls, [(GROUP.to_owned(), "P".to_owned())]);
+        // A vote is no message: no chat, no unread, nothing to notify.
+        assert!(applied.chats.is_empty() && applied.incoming.is_empty());
+        assert!(store.chats().unwrap().is_empty());
+        // History carries no decrypted votes to read.
+        assert!(store.apply(&[voted], false, None).unwrap().polls.is_empty());
+    }
+
+    #[test]
+    fn cards_are_read_from_the_stored_proto() {
+        let store = ChatStore::in_memory().unwrap();
+        let contact = Message {
+            kind: MessageKind::Contact,
+            raw: json!({"contactMessage": {"displayName": "Bia",
+                "vcard": "BEGIN:VCARD\nFN:Bia\nTEL;waid=5521977776666:+55 21 97777-6666\nEND:VCARD"}}),
+            ..message("C", 1, false, "Bia")
+        };
+        store
+            .apply(
+                &[
+                    Change::New(contact),
+                    Change::New(message("T", 2, false, "hi")),
+                ],
+                true,
+                None,
+            )
+            .unwrap();
+        let list = store.messages(CHAT, None, 10).unwrap();
+        assert!(matches!(
+            &list[0].details,
+            Some(Details::Contacts { contacts })
+                if contacts[0].phones[0].jid == "5521977776666@s.whatsapp.net"
+        ));
+        assert!(list[1].details.is_none());
+    }
+
+    #[test]
+    fn version_9_stores_drop_votes_and_learn_cards() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chats.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(SCHEMA).unwrap();
+            let label = |text: &str| json!([{"text": text, "url": ""}]).to_string();
+            for (id, ts, kind, body, buttons, raw) in [
+                (
+                    "POLL",
+                    1,
+                    "poll",
+                    "Lunch?",
+                    label("Yes"),
+                    json!({"pollCreationMessageV3": {"name": "Lunch?",
+                        "options": [{"optionName": "Yes"}]}}),
+                ),
+                (
+                    "VOTE",
+                    2,
+                    "unsupported",
+                    "",
+                    "[]".to_owned(),
+                    json!({"pollUpdateMessage": {"pollCreationMessageKey": {"ID": "POLL"}}}),
+                ),
+                (
+                    "EVENT",
+                    3,
+                    "unsupported",
+                    "",
+                    "[]".to_owned(),
+                    json!({"eventMessage": {"name": "Churrasco", "startTime": 1767323045}}),
+                ),
+                (
+                    "LIST",
+                    4,
+                    "text",
+                    "Pick a day (edited)",
+                    label("Mon"),
+                    json!({"listMessage": {"description": "Pick a day",
+                        "sections": [{"rows": [{"title": "Mon", "rowID": "1"}]}]}}),
+                ),
+                ("GONE", 5, "text", "", label("Old"), Value::Null),
+                (
+                    "RSVP",
+                    6,
+                    "unsupported",
+                    "",
+                    "[]".to_owned(),
+                    json!({"encEventResponseMessage": {"encPayload": "eA=="}}),
+                ),
+            ] {
+                conn.execute(
+                    "INSERT INTO messages (chat, id, sender, ts, kind, body, buttons, raw)
+                     VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?6, ?7)",
+                    params![CHAT, id, ts, kind, body, buttons, raw.to_string()],
+                )
+                .unwrap();
+            }
+            conn.execute(
+                "INSERT INTO chats (jid, ts, preview_kind) VALUES (?1, 6, 'unsupported')",
+                [CHAT],
+            )
+            .unwrap();
+            conn.pragma_update(None, "user_version", 9).unwrap();
+        }
+        let store = ChatStore::open(&path).unwrap();
+        let list = store.messages(CHAT, None, 10).unwrap();
+        let ids: Vec<_> = list.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["POLL", "EVENT", "LIST", "GONE"]);
+        // Poll options are the card's, not buttons.
+        assert!(list[0].buttons.is_empty());
+        assert!(
+            matches!(&list[0].details, Some(Details::Poll { options, .. }) if options.len() == 1)
+        );
+        assert_eq!(
+            (list[1].kind, list[1].body.as_str()),
+            (MessageKind::Event, "Churrasco")
+        );
+        assert!(matches!(
+            list[1].details,
+            Some(Details::Event {
+                starts: 1767323045,
+                ..
+            })
+        ));
+        // A list keeps its rows, and its edited text.
+        assert_eq!(list[2].body, "Pick a day (edited)");
+        assert_eq!(list[2].buttons[0].text, "Mon");
+        assert!(list[3].buttons.is_empty());
+        // The chat's preview is its newest message left.
+        let chat = &store.chats().unwrap()[0];
+        assert_eq!(chat.preview_kind, MessageKind::Text);
+        drop(store);
+        let version: i64 = Connection::open(&path)
+            .unwrap()
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 10);
     }
 }

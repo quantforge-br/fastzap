@@ -33,6 +33,8 @@
     location: "location",
     contact: "person",
     poll: "poll",
+    event: "event",
+    invite: "group",
   };
 
   let connection = $state<Connection>({ state: "connecting" });
@@ -358,6 +360,7 @@
         typing={typing[current.jid] ?? ""}
         version={versions[current.jid] ?? 0}
         onclose={() => select(null)}
+        onopenchat={(jid) => ((showArchived = false), select(jid))}
       />
     {:else}
       <section class="idle">
