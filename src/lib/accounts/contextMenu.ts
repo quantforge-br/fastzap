@@ -12,11 +12,16 @@ export async function showAccountMenu(
   handlers: { onedit: () => void; onremove: () => void },
 ) {
   const items = [
-    await MenuItem.new({
-      text: t("Sync profile photo"),
-      enabled: account.enabled,
-      action: () => accountsApi.syncPhoto(account.id),
-    }),
+    // The photo is read from the account's WhatsApp Web page.
+    ...(account.kind === "whatsapp_web"
+      ? [
+          await MenuItem.new({
+            text: t("Sync profile photo"),
+            enabled: account.enabled,
+            action: () => accountsApi.syncPhoto(account.id),
+          }),
+        ]
+      : []),
     await MenuItem.new({ text: t("Edit account"), action: handlers.onedit }),
     await PredefinedMenuItem.new({ item: "Separator" }),
     await CheckMenuItem.new({

@@ -185,19 +185,22 @@
       </div>
     </div>
 
-    <details>
-      <summary>{t("Advanced options")}</summary>
-      <label class="field">
-        <span title={t("Changes the identification used by this account when loading pages.")}>
-          {t("User-Agent")} ⓘ
-        </span>
-        <select bind:value={userAgent}>
-          {#each presets as preset (preset)}
-            <option value={preset}>{t(preset)}</option>
-          {/each}
-        </select>
-      </label>
-    </details>
+    <!-- An Evolution Go account loads no page to identify itself to. -->
+    {#if account.kind === "whatsapp_web"}
+      <details>
+        <summary>{t("Advanced options")}</summary>
+        <label class="field">
+          <span title={t("Changes the identification used by this account when loading pages.")}>
+            {t("User-Agent")} ⓘ
+          </span>
+          <select bind:value={userAgent}>
+            {#each presets as preset (preset)}
+              <option value={preset}>{t(preset)}</option>
+            {/each}
+          </select>
+        </label>
+      </details>
+    {/if}
 
     {#if error}<p class="info-box warning">{error}</p>{/if}
 
