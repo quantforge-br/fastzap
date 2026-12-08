@@ -626,6 +626,8 @@
   const caption = (m: ChatMessage) =>
     m.body && !m.details && !(m.kind === "document" && m.body === m.file_name) ? m.body : "";
   const MEDIA_KINDS = new Set<ChatMessage["kind"]>(["image", "video", "audio", "document", "sticker"]);
+  // What `evo_retry` can send again: a file from our cached copy.
+  const RESENDABLE = new Set<ChatMessage["kind"]>(["text", "image", "video", "audio", "document", "contact", "poll"]);
   const KIND_ICONS: Partial<Record<ChatMessage["kind"], IconName>> = {
     location: "location",
     contact: "person",
@@ -849,7 +851,7 @@
                 <button role="menuitem" onclick={() => act(() => evolution.saveMedia(target, m.id))}>{t("Download")}</button>
               {/if}
               {#if canChange(m) && m.kind === "text"}<button role="menuitem" onclick={() => startEdit(m)}>{t("Edit")}</button>{/if}
-              {#if m.from_me && (m.status === "failed" || m.status === "unknown") && m.kind === "text"}
+              {#if m.from_me && (m.status === "failed" || m.status === "unknown") && RESENDABLE.has(m.kind)}
                 <button role="menuitem" onclick={() => act(() => evolution.retry(target, m.id))}>
                   {m.status === "unknown" ? t("Send again (it may already have been sent)") : t("Send again")}
                 </button>

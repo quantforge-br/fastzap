@@ -6340,6 +6340,14 @@ msgstr "Opção {number}"
 msgid "Allow multiple answers"
 msgstr "Permitir várias respostas"
 
+#: src-tauri/src/commands/evolution.rs
+msgid "Only messages that were not sent can be sent again."
+msgstr "Só mensagens que não foram enviadas podem ser enviadas de novo."
+
+#: src-tauri/src/commands/evolution.rs
+msgid "The file of this message is gone; attach it again."
+msgstr "O arquivo desta mensagem não está mais aqui; anexe-o de novo."
+
 #~ msgid ""
 #~ "Show only chat avatars at a fixed width. Resizing is unavailable while "
 #~ "enabled."

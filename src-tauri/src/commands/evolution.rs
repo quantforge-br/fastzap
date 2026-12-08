@@ -540,8 +540,54 @@ pub async fn evo_send_text(
     finish_send(&app, &session, &chat, &local, result)
 }
 
-/// Send a failed or unconfirmed text message again with the same id, so
-/// WhatsApp can drop a duplicate if the first attempt did arrive.
+/// What sending an outbox message again takes.
+enum Resend {
+    Text,
+    Media {
+        mime: String,
+        bytes: Vec<u8>,
+    },
+    Contact {
+        name: String,
+        phone: String,
+    },
+    Poll {
+        options: Vec<String>,
+        multiple: bool,
+    },
+}
+
+/// The name and number of the contact an outbox message shares.
+fn contact_to_resend(details: Option<&Details>) -> Option<(String, String)> {
+    let Some(Details::Contacts { contacts }) = details else {
+        return None;
+    };
+    let contact = contacts.first()?;
+    let phone: String = contact
+        .phones
+        .first()?
+        .number
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect();
+    (!contact.name.is_empty() && !phone.is_empty()).then(|| (contact.name.clone(), phone))
+}
+
+/// The options of the poll an outbox message creates, and whether several
+/// may be chosen.
+fn poll_to_resend(details: Option<&Details>) -> Option<(Vec<String>, bool)> {
+    let Some(Details::Poll {
+        options, multiple, ..
+    }) = details
+    else {
+        return None;
+    };
+    Some((options.iter().map(|o| o.name.clone()).collect(), *multiple))
+}
+
+/// Send a failed or unconfirmed message of ours again with the same id, so
+/// WhatsApp can drop a duplicate if the first attempt did arrive. A file is
+/// sent from the copy kept as its media cache.
 #[tauri::command]
 pub async fn evo_retry(
     app: AppHandle,
@@ -555,24 +601,66 @@ pub async fn evo_retry(
     let Some(message) = session.store.message(&chat, &id)? else {
         return Err(tr("message not found").into());
     };
-    if !message.from_me
-        || message.kind != MessageKind::Text
-        || !matches!(message.status, Status::Failed | Status::Unknown)
-    {
-        return Err(tr("Only failed text messages can be sent again.").into());
+    let refused = || tr("Only messages that were not sent can be sent again.");
+    if !message.from_me || !matches!(message.status, Status::Failed | Status::Unknown) {
+        return Err(refused().into());
     }
+    let resend = match message.kind {
+        MessageKind::Text => Resend::Text,
+        MessageKind::Image | MessageKind::Video | MessageKind::Audio | MessageKind::Document => {
+            let Some((mime, bytes)) = cached_media(&session, &chat, &id).await? else {
+                return Err(tr("The file of this message is gone; attach it again.").into());
+            };
+            Resend::Media { mime, bytes }
+        }
+        MessageKind::Contact => contact_to_resend(message.details.as_ref())
+            .map(|(name, phone)| Resend::Contact { name, phone })
+            .ok_or_else(refused)?,
+        MessageKind::Poll => poll_to_resend(message.details.as_ref())
+            .map(|(options, multiple)| Resend::Poll { options, multiple })
+            .ok_or_else(refused)?,
+        _ => return Err(refused().into()),
+    };
     let quote = message.quote.as_ref().map(|q| Quote {
         message_id: q.id.clone(),
         participant: q.participant.clone(),
     });
     // A receipt may have confirmed it meanwhile.
     if !session.store.set_status(&chat, &id, Status::Pending)? {
-        return Err(tr("Only failed text messages can be sent again.").into());
+        return Err(refused().into());
     }
-    let result = session
-        .client
-        .send_text(&session.token, &chat, &message.body, &id, quote.as_ref())
-        .await;
+    let (client, token) = (&session.client, &session.token);
+    let result = match resend {
+        Resend::Text => {
+            client
+                .send_text(token, &chat, &message.body, &id, quote.as_ref())
+                .await
+        }
+        Resend::Media { mime, bytes } => {
+            let upload = MediaUpload {
+                kind: media_kind(&mime).0,
+                bytes,
+                filename: Some(message.file_name)
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| "file".to_owned()),
+                mime,
+                caption: message.body,
+            };
+            client
+                .send_media(token, &chat, upload, &id, quote.as_ref())
+                .await
+        }
+        Resend::Contact { name, phone } => {
+            client
+                .send_contact(token, &chat, &name, &phone, &id, quote.as_ref())
+                .await
+        }
+        Resend::Poll { options, multiple } => {
+            client
+                .send_poll(token, &chat, &message.body, &options, multiple, &id)
+                .await
+        }
+    };
     finish_send(&app, &session, &chat, &id, result)
 }
 
@@ -1167,26 +1255,47 @@ fn decode_media_data(data_url: &str, fallback_mime: &str) -> CommandResult<(Stri
     Ok((mime, bytes))
 }
 
-/// The message's media as `(mime, bytes)`, downloading it once.
-async fn media_bytes(session: &Session, chat: &str, id: &str) -> CommandResult<(String, Vec<u8>)> {
-    let Some((raw, file)) = session.store.media(chat, id)? else {
-        return Err(tr("message not found").into());
-    };
-    let stored_mime = evo::model::media_mime(&raw)
+/// MIME type of a media proto, without its parameters.
+fn proto_mime(raw: &serde_json::Value) -> String {
+    evo::model::media_mime(raw)
         .trim()
         .split(';')
         .next()
         .filter(|mime| !mime.is_empty())
         .unwrap_or("application/octet-stream")
-        .to_owned();
-    if !file.is_empty() && !file.contains(['/', '\\']) {
-        let path = session.media_dir.join(&file);
-        if let Ok(bytes) = tokio::fs::read(&path).await {
-            let mime = std::fs::read_to_string(session.media_dir.join(format!("{file}.type")))
-                .unwrap_or_else(|_| stored_mime.clone());
-            return Ok((mime, bytes));
-        }
+        .to_owned()
+}
+
+/// The cached file of a message as `(mime, bytes)`: the media downloaded
+/// before, or our copy of a file we sent.
+async fn cached_media(
+    session: &Session,
+    chat: &str,
+    id: &str,
+) -> CommandResult<Option<(String, Vec<u8>)>> {
+    let Some((raw, file)) = session.store.media(chat, id)? else {
+        return Err(tr("message not found").into());
+    };
+    if file.is_empty() || file.contains(['/', '\\']) {
+        return Ok(None);
     }
+    let Ok(bytes) = tokio::fs::read(session.media_dir.join(&file)).await else {
+        return Ok(None);
+    };
+    let mime = std::fs::read_to_string(session.media_dir.join(format!("{file}.type")))
+        .unwrap_or_else(|_| proto_mime(&raw));
+    Ok(Some((mime, bytes)))
+}
+
+/// The message's media as `(mime, bytes)`, downloading it once.
+async fn media_bytes(session: &Session, chat: &str, id: &str) -> CommandResult<(String, Vec<u8>)> {
+    if let Some(cached) = cached_media(session, chat, id).await? {
+        return Ok(cached);
+    }
+    let Some((raw, _)) = session.store.media(chat, id)? else {
+        return Err(tr("message not found").into());
+    };
+    let stored_mime = proto_mime(&raw);
     if raw.is_null() {
         return Err(tr("This media is no longer available.").into());
     }
@@ -1437,6 +1546,50 @@ mod tests {
             err("Lunch?", &["Yes", &"o".repeat(MAX_POLL_OPTION + 1)]),
             tr("A poll option is too long.")
         );
+    }
+
+    #[test]
+    fn unsent_contacts_and_polls_are_sent_again_from_their_cards() {
+        use crate::evolution::model::{ContactPhone, PollOption, SharedContact};
+        let contact = |name: &str, numbers: &[&str]| Details::Contacts {
+            contacts: vec![SharedContact {
+                name: name.into(),
+                organization: String::new(),
+                phones: numbers
+                    .iter()
+                    .map(|number| ContactPhone {
+                        number: (*number).into(),
+                        jid: String::new(),
+                    })
+                    .collect(),
+            }],
+        };
+        assert_eq!(
+            contact_to_resend(Some(&contact("Ana", &["+55 11 98888-7777", "+1 2"]))),
+            Some(("Ana".to_owned(), "5511988887777".to_owned()))
+        );
+        assert_eq!(contact_to_resend(Some(&contact("Ana", &[]))), None);
+        assert_eq!(contact_to_resend(Some(&contact("", &["+5511"]))), None);
+        assert_eq!(contact_to_resend(None), None);
+
+        let poll = Details::Poll {
+            options: ["Yes", "No"]
+                .into_iter()
+                .map(|name| PollOption {
+                    name: name.into(),
+                    votes: 0,
+                    mine: false,
+                    voters: Vec::new(),
+                })
+                .collect(),
+            multiple: true,
+            voters: 0,
+        };
+        assert_eq!(
+            poll_to_resend(Some(&poll)),
+            Some((vec!["Yes".to_owned(), "No".to_owned()], true))
+        );
+        assert_eq!(poll_to_resend(Some(&contact("Ana", &["+5511"]))), None);
     }
 
     #[test]

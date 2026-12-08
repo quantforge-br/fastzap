@@ -1331,7 +1331,9 @@
   "Options": "Opções",
   "Add option": "Adicionar opção",
   "Option {number}": "Opção {number}",
-  "Allow multiple answers": "Permitir várias respostas"
+  "Allow multiple answers": "Permitir várias respostas",
+  "Only messages that were not sent can be sent again.": "Só mensagens que não foram enviadas podem ser enviadas de novo.",
+  "The file of this message is gone; attach it again.": "O arquivo desta mensagem não está mais aqui; anexe-o de novo."
  },
  "plurals": {
   "{count} crash report": [
