@@ -460,7 +460,12 @@ impl Client {
             .send()
             .await
             .map_err(map_send_error)?;
-        // A reverse proxy gave up waiting: the server may still send it.
+        Self::finish_send(response).await
+    }
+
+    /// The answer to a message-creating call. A reverse proxy that gave up
+    /// waiting says nothing about the send: the server may still do it.
+    async fn finish_send(response: reqwest::Response) -> EvoResult<Value> {
         if matches!(
             response.status(),
             StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT
@@ -641,7 +646,7 @@ impl Client {
             .send()
             .await
             .map_err(map_send_error)?;
-        let data = Self::finish(response).await?;
+        let data = Self::finish_send(response).await?;
         sent_id(&data, id)
     }
 
@@ -1303,6 +1308,40 @@ mod tests {
             .await
             .unwrap();
         assert!(page.events.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_upload_a_gateway_gave_up_on_may_have_been_sent() {
+        let server = MockServer::start().await;
+        for (number, status) in [("5511", 504), ("5512", 502), ("5513", 500)] {
+            Mock::given(method("POST"))
+                .and(path("/send/media"))
+                .and(wiremock::matchers::body_string_contains(number))
+                .respond_with(
+                    ResponseTemplate::new(status).set_body_json(json!({"error": "upstream"})),
+                )
+                .mount(&server)
+                .await;
+        }
+        let c = client(&server).await;
+        let upload = || MediaUpload {
+            kind: MediaKind::Image,
+            bytes: vec![1, 2, 3],
+            filename: "a.jpg".into(),
+            mime: "image/jpeg".into(),
+            caption: String::new(),
+        };
+        for number in ["5511", "5512"] {
+            assert!(matches!(
+                c.send_media(&token(), number, upload(), "L1", None).await,
+                Err(EvoError::Ambiguous)
+            ));
+        }
+        // The server itself refused: nothing was sent.
+        assert!(matches!(
+            c.send_media(&token(), "5513", upload(), "L1", None).await,
+            Err(EvoError::Http { status: 500, .. })
+        ));
     }
 
     fn sent(id: &str) -> ResponseTemplate {

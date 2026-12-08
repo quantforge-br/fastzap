@@ -253,6 +253,9 @@
 
 ### Fixed
 
+- An Evolution Go upload that a reverse proxy answered with 502 or 504 is
+  kept as "may have been sent" instead of failed, as text sends already
+  were.
 - A vote in an Evolution Go poll, and an answer to an event's invitation, no
   longer appear in the chat as an "Unsupported message", raise its unread
   count or notify. Stores migrate to schema 10, which removes the ones
