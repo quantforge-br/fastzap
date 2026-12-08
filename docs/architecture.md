@@ -424,11 +424,23 @@ load is retried on the next status check.
   `ephemeralMessage`/`viewOnce`/`editedMessage`/`associatedChildMessage` and
   stripping thumbnails. Business messages (`templateMessage`,
   `interactiveMessage`, `buttonsMessage`, `listMessage`) become text (title,
-  body, and footer), header media, and `buttons` (`MessageButton`: only
-  `http(s)` links open; quick replies, list rows, and poll options are labels);
-  polls (`pollCreationMessage*`) are `poll`; button and list replies, text;
-  `ptvMessage`, video. An album's opening message (`albumMessage`) is not
-  stored: the photos arrive as their own messages, and a reply to the album
+  body, and footer), header media, and `buttons` (`MessageButton`:
+  `http(s)` links open; quick replies and list rows carry `reply`, the format
+  and id `POST /message/buttonreply` answers them with; the rest are labels);
+  button and list replies, text; `ptvMessage`, video. Locations, contacts,
+  polls (`pollCreationMessage*`), events (`eventMessage`) and group
+  invitations (`groupInviteMessage`) are cards: `details` reads from the
+  stored proto what each one shows (`Details`, `MessageDetails` in the UI):
+  coordinates, name, address and the sender's map thumbnail (the one
+  thumbnail `strip_heavy` keeps, up to 96 KiB), the contacts of the vCards
+  with their `waid` JIDs, the poll options and whether several may be chosen,
+  the event's dates, place and call link. A vote (`pollUpdateMessage`) is
+  not a message: it becomes `Change::PollUpdate`, and an answer to an event
+  (`encEventResponseMessage`) is dropped. `context_of_raw` reads the
+  forwarding score (`isForwarded`/`forwardingScore`) and the mentioned JIDs
+  (`mentionedJID`) from the message's `contextInfo`; buttons also carry the
+  code they copy and, for list rows, the description and section title. An
+  album's opening message (`albumMessage`) is not stored: the photos arrive as their own messages, and a reply to the album
   quotes it as photo or video. Downloads send the server only the media proto
   (`{"imageMessage": …}`) when there is a `directPath` or a downloadable
   `URL`; media that WhatsApp serves only via `staticURL` (official-account ads)
@@ -459,7 +471,23 @@ load is retried on the next status check.
   message's kind; the migration fills it, with the text, from each reply's
   proto. When reading a page, the quote uses the quoted message when it is
   stored (current text, author, document by name) and otherwise the copy the
-  reply brought. `messages.buttons` (schema 5, JSON) stores the buttons; the
+  reply brought. `poll_votes` (schema 10) holds the newest vote of each voter
+  of a poll, as option hashes (SHA-256 of the option name, as WhatsApp names
+  them), with an empty voter for our own; `ChatStore::messages` counts them
+  into the poll's options. The server decrypts votes and serves them at
+  `GET /polls/{id}/results`: the session reads it 2 s after a live or
+  journaled `PollUpdate` and the conversation asks once per poll shown; a
+  newer vote replaces the voter's and a vote held is never dropped. Our own
+  vote is stored from the answer of `POST /message/pollvote`. The schema 10
+  migration deletes votes and event answers stored as unsupported messages,
+  reads stored unsupported messages again (events, invitations, newer polls)
+  and rewrites the stored buttons with their reply ids. `messages.forwarded`
+  and `messages.mentions` (schema 11) keep the forwarding score and the
+  mentioned JIDs, filled from each proto on insert and by the migration,
+  which reads the buttons once more; a page read names each mention. The
+  echo of our own send only advances the status, except that an outbox copy
+  without a media proto takes the echoed one, so the file can be downloaded
+  again. `messages.buttons` (schema 5, JSON) stores the buttons; the
   migration re-reads from the proto the messages stored as unsupported and
   their quotes, deletes album openings, and rebuilds the affected chats'
   previews. The schema 7 migration merges each LID chat whose own messages
@@ -510,6 +538,29 @@ load is retried on the next status check.
   enters only via `evo_instances`/`evo_setup`; no command returns it.
 - `GET /instance/qr` restarts a logged-in client to generate a fresh QR, so QR
   and phone code are only requested with `LoggedIn` false.
+- Cards and their actions: `Conversation.svelte` draws `ChatMessage.details`
+  with `LocationCard`, `ContactCard`, `PollCard`, and `EventCard` (pure logic
+  in `special.ts`). The attach button opens a menu (file, contact, poll);
+  `ContactDialog` and `PollDialog` cover only the conversation, so they never
+  sit under another account's webview. `evo_send_contact` and `evo_send_poll`
+  store an outbox copy whose proto is the one the server will echo, so it
+  shows as a card at once; `evo_poll_vote` sends every option chosen (none
+  takes the vote back) and `evo_button_reply` answers button `index` of a
+  message of others, with an outbox text quoting it. A 404 from the vote
+  route means a server without it.
+- Text and drafts: `format.ts::textParts` turns a text into styled runs
+  (WhatsApp's marks, links, mentions) without lookbehind, which older
+  WKWebView lacks. `drafts.ts` keeps the unsent text per account and chat in
+  memory: `Conversation.svelte` saves it when the chat or account changes and
+  restores it on return. `UiEvent::OpenChat` carries a `text` that becomes
+  the chat's draft (`lifecycle::open_link` for links to a number, and
+  `open_chat_by_number`).
+- Shell actions on an Evolution Go account: `actions::dispatch_for` emits
+  `new_chat` and `close_conversation` as `ui://action` instead of evaluating
+  them in a page, and `+page.svelte` hands them to `ChatView` (`command`);
+  `change_zoom` updates the account's zoom for both kinds, and `ChatView`
+  applies it with CSS `zoom`. `evo_retry` sends an unsent text, file (from
+  its media cache), contact or poll again with the same id.
 - Drag-and-drop attachments: `Conversation.svelte` listens for `onDragDropEvent`
   on the `ui` webview, converts the physical coordinates, and accepts the drop
   only over the visible conversation, online and outside editing/sending. Paths

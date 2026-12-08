@@ -38,13 +38,17 @@ Rust tests live next to the code (`#[cfg(test)] mod tests`). Each area covers:
   decoding, `instanceToken` stripping, instance filter, 20 MiB frame,
   reconnection, renewal that only reconnects after the server has closed the
   old socket); event parser (text, reply, unwrapped media, reaction, edit,
-  revocation, receipts, HistorySync, business messages with buttons and
-  header media, polls, button replies, album items, round video, download
-  proto with only `directPath`); SQLite store (deduplication, outbox,
+  revocation, receipts, HistorySync, business messages with buttons, their
+  reply ids and header media, polls and votes, locations with their map,
+  vCards, events, invitations, the poll results payload, button replies,
+  album items, round video, download proto with only `directPath`); SQLite store (deduplication, outbox,
   receipts that only advance, late failure that does not demote a confirmed
   message, journal page applied in order with the cursor, count of messages
   only the journal brought, origin switch that clears the database, pages,
-  history-sync anchor, names; stored buttons; opening released stores
+  history-sync anchor, names; stored buttons; poll votes counted into the
+  options, under a LID and after its merge; cards read from the stored
+  proto; the address book; the schema 10 and 11 migrations; forwarding and
+  mentions; the echoed media proto; an edit after a deletion; opening released stores
   (`0.1.0-rc.1` v1, `rc.2`/`rc.3` v2) from the DDL copied from each tag;
   v4 store with messages, quotes, and unsupported previews that the
   migration to schema 5 re-reads). Every released version with a new
@@ -84,6 +88,15 @@ in the multiple-downloads prompt and resetting the permission), page reloaded
 after `kill -9` on the account's `WebKitWebProcess`, theme, and grid (cards for
 all accounts, including disabled and Evolution Go ones; the card opens the
 account).
+
+In an Evolution Go chat, with a server and a number meant for testing: a
+received location opens in the browser's map, a contact card opens its chat, a
+vote in a poll shows on the phone and a vote from the phone shows here within
+seconds, and the attach menu sends a contact and a poll. A file sent with the
+server stopped offers "Send again" once it is back; `Ctrl+N`, `Escape` and the
+zoom keys act on the native chat; `xdg-open "whatsapp://send?phone=…&text=…"`
+opens the chat with the text as its draft; and "Unlink WhatsApp" returns to
+the pairing screen.
 
 Turn "Use WhatsApp Web" off in Settings → Accounts: the `wa-*` webviews close,
 the WhatsApp Web accounts leave the sidebar, grid, Users menu, and panel, the

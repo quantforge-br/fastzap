@@ -16,12 +16,12 @@ the equivalent FastZap module, and intentional differences.
 | Menu bar and interface scale | `ui/main_window`, `appearance.scale` | `MenuBar.svelte` (native menus) + webview zoom | |
 | Settings pages | `features/settings` | `src/lib/settings/` | same order and texts |
 | Floating monitoring panel | `ui/components/floating_monitoring_panel.py` | `app::panel` + `/panel` route (`panel` window) | position and locking only off Wayland, as in ZapZap |
-| Built-in account switcher | `theme_controller.js` (QuickAccounts) | `webview/scripts/quick_accounts.js` | |
+| Built-in account switcher | `theme_controller.js` (QuickAccounts) | `webview/scripts/theme_controller.js` (`QuickAccountsController`) | WhatsApp Web pages only |
 | Unread counter from the title | `web_view.py::_on_title_changed` | `webview/scripts/bridge.js` | reads the title's first number, where ZapZap joins every digit |
 | Reload after page process crash | `web_view.py::_on_render_crash` | `webview::manager` (`web-process-terminated`) | Linux; reloads after 1 s, unless the termination was API-requested |
 | Navigation allowlist and popups | `PopupRoutingPage` | `webview::navigation` | |
-| Deep links `whatsapp:` / wa.me | `deeplink.py` | `webview::deeplink` | |
-| Chat by number (`Ctrl+M`) | `open_chat.py`, `send_message_to_number_dialog.py` | `webview::deeplink` + `src/lib/chat/` | |
+| Deep links `whatsapp:` / wa.me | `deeplink.py` | `webview::deeplink` + `app::lifecycle` | a link to a number opens that chat in the active Evolution Go account (or the first one when there is no WhatsApp Web account), with its message in the composer; other links need a WhatsApp Web account |
+| Chat by number (`Ctrl+M`) | `open_chat.py`, `send_message_to_number_dialog.py` | `webview::deeplink` + `src/lib/chat/` | on an Evolution Go account the chat opens with the message as its draft |
 | Paste as text and spreadsheet tables | `clipboard_table.py`, `web_view.py` | `webview::clipboard` | |
 | Paste images and files into the composer | Qt WebEngine paste in WhatsApp Web | Native webview paste on WhatsApp Web; `paste` event in `Conversation.svelte` + `evo_send_pasted` on Evolution Go | Evolution: queued with a thumbnail and sent on Send with an optional caption; a paste that also has text stays text |
 | Attach files by dragging | `web_view.py` | HTML drag-and-drop on WhatsApp Web (replayed from Tauri events on Linux, `webview/file_drop.rs`); Tauri events + `Conversation.svelte` on Evolution Go | Evolution: multiple files, removal before confirming, optional caption, and 100 MB limit per file; no automatic retry |
@@ -31,7 +31,7 @@ the equivalent FastZap module, and intentional differences.
 | Downloads and history (`Ctrl+J`) | `features/downloads` | `downloads` + `src/lib/downloads/` | decision after the download finishes; Evolution Go chat media follow the same flow and history; see gaps |
 | Notifications (portal, D-Bus, Windows, macOS) | `features/notifications` | `notifications` | |
 | Tray, icon themes, counter, badge | `features/tray` | `tray` | |
-| Shortcuts | `features/shortcuts` | `bridge.js` (pages) + `src/lib/shell/shortcuts.ts` (local UI) + `src/lib/shortcuts/` | "Keyboard shortcuts" dialog; both mappings must stay identical |
+| Shortcuts | `features/shortcuts` | `bridge.js` (pages) + `src/lib/shell/shortcuts.ts` (local UI) + `src/lib/shortcuts/` | "Keyboard shortcuts" dialog; both mappings must stay identical, except `Ctrl+Shift+V` (paste as plain text), which only exists in the pages; on an Evolution Go account `Ctrl+N`, `Escape`, and the zoom keys act on the native chat, and reload and the theme keys do nothing |
 | Start with the system | `features/startup` | `autostart` | `RequestBackground` portal on Flatpak; XDG entry named after the App ID on other Linux |
 | Permissions (camera, microphone, etc.) | `features/permissions` | `permissions` | Linux; see gaps |
 | Proxy and strict proxy | `core/environment/proxy_manager.py` | `proxy` | strict proxy by blocking non-proxied WebRTC |
@@ -55,8 +55,10 @@ the equivalent FastZap module, and intentional differences.
   predictable GC, JS heap limit, cache type/size, extra flags) have no
   equivalent in WebKitGTK/WebView2/WKWebView. The preferences are imported
   and preserved, but only `disable_gpu`/`software_rendering` (hardware
-  acceleration policy), `persistent_cookies`, and `disable_animations` take
-  effect.
+  acceleration policy), `scroll_animator` (smooth scrolling),
+  `disable_animations`, and `ctrl_arrow_visual_navigation_fix` take effect,
+  and only on WhatsApp Web pages. `persistent_cookies` is shown disabled:
+  cookies always persist in the account's profile.
 - **WhatsApp Web session**: QtWebEngine profiles are not migratable; after
   the import each account must scan the QR code again.
 - **`.bdic` dictionaries**: Chromium-only format. FastZap uses Hunspell via
@@ -98,32 +100,68 @@ the equivalent FastZap module, and intentional differences.
 - **Evolution Go accounts** reproduce the WhatsApp Web layout (list with
   search, All/Unread/Groups filters, and Archived folder; conversation with
   wallpaper, tailed bubbles, ticks, and reactions; composer with attachment
-  and emoji), but not the status sidebar, channels and calls, or audio
-  recording. Pinning, archiving, unarchiving, and muting chats from FastZap
-  do not exist (the "Archived" folder only mirrors the phone, with up to
-  5 min of delay), nor do status, calls, voting in polls (FastZap shows the
-  question and options, without votes), sent stickers, mentions, forwarding,
-  and group creation. Business-message buttons only act when they are links;
-  quick replies, lists, and copy codes stay as labels. Albums appear as
-  separate photos, not in a grid. Animated Lottie stickers, comments, hidden
-  messages from linked devices, and history notices remain an unsupported
-  message, and video that WhatsApp serves only via static URL (official
-  account ads) only opens on the phone. Replies to messages FastZap did not
-  store show only the copy the server delivered (no thumbnail); only one's
-  own messages can be deleted or edited; failed media sends have no "send
-  again"; old media that expired on the WhatsApp CDN is unrecoverable (the
-  server has no *media retry*). Old history depends on the pairing's initial
-  sync or a request to the phone ("load older messages"); the initial sync
-  only arrives once, and a conversation with no activity since then only
-  appears after a fresh pairing of the instance. FastZap only receives that
-  sync if, at pairing time, the server was already recording the journal
-  (`PRIVATE_CHAT_HISTORY`) or FastZap's socket was open with `HISTORY_SYNC`;
-  an instance paired before that must be paired again to bring the old
-  conversations. Without `PRIVATE_CHAT_HISTORY` on the server, events lost
-  while the WebSocket is down never come back, and a socket the server
-  stopped feeding is only replaced on the next connection error; with the
-  journal, missed messages appear within 30 s. Zoom, customizations, spell
-  checker, and the built-in account switcher apply only to WhatsApp Web
-  accounts; "send message to a number" opens WhatsApp Web, while the native
-  chat has its own number field. The server admin key stays in the local
-  keyring, so the mode suits personal use on one's own server.
+  and emoji; cards for locations, contacts, polls, events, and group
+  invitations; WhatsApp's `*bold*`, `_italic_`, `~strike~` and code marks;
+  names for `@` mentions; the "Forwarded" label), but not everything
+  WhatsApp Web does:
+  - **Chats**: the search only matches chat names, not messages. Pinning,
+    archiving, unarchiving, muting, marking as unread, and deleting chats do
+    not exist (the "Archived" folder only mirrors the phone, with up to 5 min
+    of delay), nor do the status sidebar, channels, communities, calls, group
+    creation and administration, profile and privacy settings, blocking,
+    starred and pinned messages, and the disappearing-messages timer.
+  - **Composer**: no audio recording, stickers, GIFs, `@` autocomplete,
+    formatting toolbar, or forwarding; the emoji picker is a fixed set. A
+    draft is kept per chat while the app runs, not across restarts. Files are
+    read into memory (100 MB limit, checked when a dropped file is sent)
+    with no progress; a failed or unconfirmed send is sent again from the
+    message's menu, a file from the copy kept as its media cache.
+  - **Messages**: view-once and disappearing messages are shown and kept
+    like any other (the flags are not read). Link previews, media in quotes,
+    jumping to a quoted message, the album grid (photos appear one by one),
+    GIF autoplay, animated Lottie stickers (shown as a broken image), and
+    the "played" tick are missing. System notices (security code, members,
+    timer), comments, hidden messages from linked devices, pins, and history
+    notices are an unsupported message or nothing at all. Only one's own
+    messages can be deleted (for everyone) and only own text edited; there is
+    no "delete for me". Video that WhatsApp serves only via static URL
+    (official account ads) only opens on the phone.
+  - **Polls** can be created and voted in, but only show the votes the
+    server witnessed: votes cast before the instance was paired, or while the
+    server was down, are missing, and voting needs a server with
+    `POST /message/pollvote`.
+  - **Cards**: a location opens in the browser's map and a live location is
+    not followed; like WhatsApp Web, FastZap does not send locations. A
+    shared contact opens its chat, but cannot be saved to the address book;
+    contacts are sent one per message, from the phone's address book. Events
+    show their details without the answer buttons, and a group invitation can
+    only be accepted on the phone.
+  - **Business messages**: links open, quick replies and list rows answer
+    (`POST /message/buttonreply`), and codes are copied; calls and flows stay
+    as labels, and catalogs, carts, orders, and payments are not shown.
+  - **Media**: old media that expired on the WhatsApp CDN is unrecoverable
+    (the server has no *media retry*). Replies to messages FastZap did not
+    store show only the copy the server delivered (no thumbnail). Saving
+    media goes to the download history without the multiple-downloads
+    question, and the PDF click setting does not apply.
+  - **History**: old history depends on the pairing's initial sync or a
+    request to the phone ("load older messages"); the initial sync only
+    arrives once, and a conversation with no activity since then only appears
+    after a fresh pairing of the instance. FastZap only receives that sync
+    if, at pairing time, the server was already recording the journal
+    (`PRIVATE_CHAT_HISTORY`) or FastZap's socket was open with
+    `HISTORY_SYNC`; an instance paired before that must be paired again to
+    bring the old conversations. Without `PRIVATE_CHAT_HISTORY` on the
+    server, events lost while the WebSocket is down never come back, and a
+    socket the server stopped feeding is only replaced on the next
+    connection error; with the journal, missed messages appear within 30 s.
+  - **Desktop**: the proxy, customizations, spell checker, context menu,
+    theme shortcuts, reload, permissions, and the built-in account switcher
+    apply only to WhatsApp Web pages: an Evolution Go account talks to its
+    server directly, **without the configured proxy**. The account's zoom
+    scales the native chat, and the mute silences its audio and video.
+    Notifications show the app icon instead of the contact's photo. The
+    account's User-Agent and "Sync profile photo" do not apply.
+  - The server admin key stays in the local keyring, so the mode suits
+    personal use on one's own server. "Unlink WhatsApp" in the chat list menu
+    logs the number out of the instance; the stored chats are kept.

@@ -4,6 +4,8 @@
 
 ### Added
 
+- `PARITY.md` documenting the WhatsApp Web vs Evolution Go parity matrix,
+  `docs/parity.md` drift, and audit bugs at commit `9323fe2`.
 - Evolution Go conversations draw locations, contacts, polls, events and
   group invitations as cards, as WhatsApp Web does, instead of a one-line
   label: a location shows the sender's map picture (kept with the message),
@@ -759,6 +761,11 @@
 
 ### Changed
 
+- `docs/parity.md` matches the code: the account switcher lives in
+  `theme_controller.js`, `persistent_cookies` has no effect while
+  `scroll_animator` and `ctrl_arrow_visual_navigation_fix` do, and the
+  Evolution Go gaps are listed by area, including that its traffic does not
+  use the configured proxy.
 - Evolution Go poll options are part of the poll's card
   (`MessageDetails.options`) instead of `ChatMessage.buttons`, and a location
   without a name no longer uses its coordinates as the message text.
