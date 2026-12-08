@@ -14,6 +14,7 @@ import {
   startsDay,
   startsGroup,
   statusIcon,
+  textParts,
 } from "./format";
 
 const t = (s: string) => s;
@@ -33,6 +34,8 @@ function message(id: string, ts: number, seq: number): ChatMessage {
     mime: "",
     buttons: [],
     details: null,
+    forwarded: 0,
+    mentions: [],
     quote: null,
     status: "sent",
     edited: false,
@@ -124,6 +127,77 @@ describe("evolution chat formatting", () => {
       { text: ", ok" },
     ]);
     expect(linkParts("plain")).toEqual([{ text: "plain" }]);
+    expect(linkParts("visit www.example.com.")).toEqual([
+      { text: "visit " },
+      { text: "www.example.com", url: "https://www.example.com" },
+      { text: "." },
+    ]);
     expect(senderColor("1@s.whatsapp.net")).toBe(senderColor("1@s.whatsapp.net"));
+  });
+
+  it("formats text with WhatsApp's marks", () => {
+    expect(textParts("plain text")).toEqual([{ text: "plain text" }]);
+    expect(textParts("a *bold* b _it_ c ~no~ d `x*y`")).toEqual([
+      { text: "a " },
+      { text: "bold", bold: true },
+      { text: " b " },
+      { text: "it", italic: true },
+      { text: " c " },
+      { text: "no", strike: true },
+      { text: " d " },
+      { text: "x*y", code: true },
+    ]);
+    // Marks nest, and reach to the punctuation around them.
+    expect(textParts("(*_both_ and bold*)!")).toEqual([
+      { text: "(" },
+      { text: "both", bold: true, italic: true },
+      { text: " and bold", bold: true },
+      { text: ")!" },
+    ]);
+    expect(textParts("```\nlet a = *1*;\n```")).toEqual([{ text: "let a = *1*;", code: true, block: true }]);
+  });
+
+  it("leaves marks that format nothing as they are", () => {
+    for (const text of [
+      "2 * 3 * 4",
+      "snake_case_name and a_b",
+      "*not closed",
+      "* spaced *",
+      "word*inside*word",
+      "*line\nbreak*",
+      "**",
+      "a ``` b",
+      "5*4=20 and 3*2=6",
+    ]) {
+      expect(textParts(text)).toEqual([{ text }]);
+    }
+  });
+
+  it("keeps links whole inside formatted text", () => {
+    expect(textParts("*see https://a.b/x_y_z now*")).toEqual([
+      { text: "see ", bold: true },
+      { text: "https://a.b/x_y_z", url: "https://a.b/x_y_z", bold: true },
+      { text: " now", bold: true },
+    ]);
+    expect(textParts("https://a.b/_x_ and _y_")).toEqual([
+      { text: "https://a.b/_x_", url: "https://a.b/_x_" },
+      { text: " and " },
+      { text: "y", italic: true },
+    ]);
+  });
+
+  it("names the people a text mentions", () => {
+    const mentions = [
+      { jid: "5521977776666@s.whatsapp.net", name: "Bia" },
+      { jid: "77@lid", name: "+5511" },
+    ];
+    expect(textParts("oi @5521977776666, *@77* e @123", mentions)).toEqual([
+      { text: "oi " },
+      { text: "@Bia", mention: "5521977776666@s.whatsapp.net" },
+      { text: ", " },
+      { text: "@+5511", mention: "77@lid", bold: true },
+      { text: " e @123" },
+    ]);
+    expect(textParts("oi @5521977776666")).toEqual([{ text: "oi @5521977776666" }]);
   });
 });

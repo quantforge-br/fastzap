@@ -14,13 +14,13 @@
     bubbleTime,
     dayLabel,
     kindLabel,
-    linkParts,
     mergeMessages,
     previewText,
     senderColor,
     startsDay,
     startsGroup,
     statusIcon,
+    textParts,
   } from "./format";
   import Icon, { type IconName } from "./Icon.svelte";
   import LocationCard from "./LocationCard.svelte";
@@ -628,6 +628,8 @@
   const MEDIA_KINDS = new Set<ChatMessage["kind"]>(["image", "video", "audio", "document", "sticker"]);
   // What `evo_retry` can send again: a file from our cached copy.
   const RESENDABLE = new Set<ChatMessage["kind"]>(["text", "image", "video", "audio", "document", "contact", "poll"]);
+  // WhatsApp's score for "forwarded many times".
+  const FORWARDED_MANY = 5;
   const KIND_ICONS: Partial<Record<ChatMessage["kind"], IconName>> = {
     location: "location",
     contact: "person",
@@ -704,6 +706,11 @@
             {/if}
             {#if chat.is_group && !m.from_me && first}
               <span class="sender" style:color={senderColor(m.sender)}>{m.sender_name}</span>
+            {/if}
+            {#if m.forwarded > 0 && !m.revoked}
+              <span class="forwarded">
+                <Icon name="forward" size={14} />{m.forwarded >= FORWARDED_MANY ? t("Forwarded many times") : t("Forwarded")}
+              </span>
             {/if}
             {#if m.quote}
               {@const q = m.quote}
@@ -796,7 +803,7 @@
               {/if}
               {#if caption(m)}
                 <p class="text">
-                  {#each linkParts(caption(m)) as part, p (p)}{#if part.url}<a href={part.url} onclick={(e) => openLink(e, part.url!)}>{part.text}</a>{:else}{part.text}{/if}{/each}{@render meta(m)}
+                  {#each textParts(caption(m), m.mentions) as part, p (p)}{#if part.url}<a class:b={part.bold} class:i={part.italic} class:s={part.strike} href={part.url} onclick={(e) => openLink(e, part.url!)}>{part.text}</a>{:else if part.code}<code class:block={part.block}>{part.text}</code>{:else if part.mention}<span class="mention" class:b={part.bold} class:i={part.italic} class:s={part.strike}>{part.text}</span>{:else if part.bold || part.italic || part.strike}<span class:b={part.bold} class:i={part.italic} class:s={part.strike}>{part.text}</span>{:else}{part.text}{/if}{/each}{@render meta(m)}
                 </p>
               {:else if m.kind === "audio"}
                 <!-- The player shows the time and status. -->
@@ -1293,6 +1300,43 @@
   .text a {
     color: var(--wa-tick-read);
   }
+  .text .b {
+    font-weight: 600;
+  }
+  .text .i {
+    font-style: italic;
+  }
+  .text .s {
+    text-decoration: line-through;
+  }
+  .text code {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--wa-quote-bg);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 13px;
+  }
+  .text code.block {
+    display: block;
+    margin: 2px 0;
+    padding: 6px 8px;
+    white-space: pre-wrap;
+  }
+  .mention {
+    color: var(--wa-tick-read);
+  }
+  .forwarded {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 2px;
+    color: var(--wa-secondary);
+    font-size: 12.5px;
+    font-style: italic;
+  }
+  .bubble.visual > .forwarded {
+    padding: 2px 5px 0;
+  }
   .deleted {
     color: var(--wa-secondary);
   }
@@ -1336,7 +1380,7 @@
   }
   /* Text beside media wraps at the media's width, as in WhatsApp Web,
      instead of widening the bubble past it. */
-  .bubble.visual > :is(.sender, .quote, .text, .buttons) {
+  .bubble.visual > :is(.sender, .forwarded, .quote, .text, .buttons) {
     box-sizing: border-box;
     width: 0;
     min-width: 100%;

@@ -954,6 +954,31 @@ pub fn quote_of_raw(raw: &Value) -> Option<QuoteRef> {
     quote_in(content(unwrap(raw)).context)
 }
 
+/// The forwarding score WhatsApp marks as "forwarded many times".
+pub const FORWARDED_MANY: u32 = 5;
+
+/// What the context of a stored message proto says about it: how often it
+/// was forwarded (0 when it was not, at least 1 otherwise) and the JIDs its
+/// text mentions as `@user`.
+pub fn context_of_raw(raw: &Value) -> (u32, Vec<String>) {
+    let content = content(unwrap(raw));
+    let Some(context) = content.context.get("contextInfo") else {
+        return (0, Vec::new());
+    };
+    let score = u32::try_from(int_at(context, "forwardingScore")).unwrap_or(0);
+    let forwarded = if bool_at(context, "isForwarded") {
+        score.max(1)
+    } else {
+        0
+    };
+    let mentions = items(context, "mentionedJID")
+        .filter_map(Value::as_str)
+        .map(bare_jid)
+        .filter(|jid| jid.contains('@'))
+        .collect();
+    (forwarded, mentions)
+}
+
 /// What a stored message proto (`Message::raw`) shows, read again.
 pub struct Shown {
     pub kind: MessageKind,
@@ -1794,6 +1819,28 @@ mod tests {
                 Some((ReplyKind::List, "2", 0))
             ]
         );
+    }
+
+    #[test]
+    fn forwarded_messages_and_mentions_are_read_from_the_context() {
+        let m = new_message(json!({"extendedTextMessage": {"text": "oi @5521 e @77",
+            "contextInfo": {"isForwarded": true, "forwardingScore": 127,
+                "mentionedJID": ["5521:4@s.whatsapp.net", "77@lid", 5]}}}));
+        assert_eq!(
+            context_of_raw(&m.raw),
+            (
+                127,
+                vec!["5521@s.whatsapp.net".to_owned(), "77@lid".to_owned()]
+            )
+        );
+        assert!(context_of_raw(&m.raw).0 >= FORWARDED_MANY);
+        // Forwarded without a score counts once; a score alone does not.
+        let once = json!({"ephemeralMessage": {"message": {"videoMessage": {
+            "contextInfo": {"isForwarded": true}}}}});
+        assert_eq!(context_of_raw(&once), (1, vec![]));
+        let scored = json!({"imageMessage": {"contextInfo": {"forwardingScore": 3}}});
+        assert_eq!(context_of_raw(&scored), (0, vec![]));
+        assert_eq!(context_of_raw(&json!({"conversation": "oi"})), (0, vec![]));
     }
 
     #[test]

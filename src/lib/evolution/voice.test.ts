@@ -19,6 +19,8 @@ function message(id: string, kind: ChatMessage["kind"], revoked = false): ChatMe
     mime: "",
     buttons: [],
     details: null,
+    forwarded: 0,
+    mentions: [],
     seconds: 0,
     waveform: [],
     voice: kind === "audio",

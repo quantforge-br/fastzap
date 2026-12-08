@@ -14,8 +14,8 @@ use ts_rs::TS;
 use super::client::{ArchivedChat, Contact};
 use super::model::{
     Change, Details, Event, History, Message, MessageButton, MessageKind, PollVote, Receipt,
-    Status, audio_info, bare_jid, details, is_lid, is_phone, media_message, option_hash,
-    quote_of_raw, shown,
+    Status, audio_info, bare_jid, context_of_raw, details, is_lid, is_phone, media_message,
+    option_hash, quote_of_raw, shown,
 };
 
 pub type StoreResult<T> = Result<T, rusqlite::Error>;
@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS messages (
     seconds INTEGER NOT NULL DEFAULT 0,
     waveform BLOB NOT NULL DEFAULT x'',
     voice INTEGER NOT NULL DEFAULT 0,
+    -- Forwarding score: 0 when the message was not forwarded.
+    forwarded INTEGER NOT NULL DEFAULT 0,
+    -- JSON list of the JIDs the text mentions.
+    mentions TEXT NOT NULL DEFAULT '[]',
     UNIQUE (chat, id)
 );
 CREATE INDEX IF NOT EXISTS messages_by_time ON messages (chat, ts, seq);
@@ -190,6 +194,11 @@ pub struct ChatMessage {
     pub buttons: Vec<MessageButton>,
     /// The card of a location, contact, poll, event or invitation.
     pub details: Option<Details>,
+    /// How often the message was forwarded: 0 when it was not, 5 or more
+    /// when WhatsApp calls it forwarded many times.
+    pub forwarded: u32,
+    /// Who the text mentions as `@user`.
+    pub mentions: Vec<Mention>,
     /// Audio duration; 0 when unknown or not an audio.
     pub seconds: u32,
     /// Audio loudness per bar (0–100); empty when unknown.
@@ -201,6 +210,15 @@ pub struct ChatMessage {
     pub edited: bool,
     pub revoked: bool,
     pub reactions: Vec<ReactionCount>,
+}
+
+/// Someone a message's text mentions as `@` followed by the JID's user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct Mention {
+    pub jid: String,
+    /// Contact, push or chat name, else the phone number.
+    pub name: String,
 }
 
 /// The message a reply quotes, as shown above the reply.
@@ -327,7 +345,12 @@ impl ChatStore {
         if (1..10).contains(&version) {
             reread_cards_and_buttons(&conn)?;
         }
-        conn.pragma_update(None, "user_version", 10)?;
+        // Version 10 stores did not keep whether a message was forwarded,
+        // whom it mentions, the codes buttons copy or what list rows say.
+        if (1..11).contains(&version) {
+            add_context_info(&conn)?;
+        }
+        conn.pragma_update(None, "user_version", 11)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -787,6 +810,9 @@ impl ChatStore {
             }
             message.reactions = reactions(&conn, chat, &message.id)?;
             tally_votes(&conn, message)?;
+            for mention in &mut message.mentions {
+                mention.name = display_name(&conn, &canonical(&conn, &mention.jid)?)?;
+            }
         }
         Ok(list)
     }
@@ -1184,6 +1210,15 @@ fn row_to_message(r: &Row<'_>) -> rusqlite::Result<ChatMessage> {
         mime: r.get("mime")?,
         buttons: serde_json::from_str(&r.get::<_, String>("buttons")?).unwrap_or_default(),
         details: card,
+        forwarded: r.get("forwarded")?,
+        mentions: serde_json::from_str::<Vec<String>>(&r.get::<_, String>("mentions")?)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|jid| Mention {
+                jid,
+                name: String::new(),
+            })
+            .collect(),
         seconds: r.get("seconds")?,
         waveform: r.get("waveform")?,
         voice: r.get("voice")?,
@@ -1342,6 +1377,59 @@ fn reread_cards_and_buttons(conn: &Connection) -> StoreResult<()> {
     reread(&tx)?;
     reread_buttons(&tx)?;
     tx.pragma_update(None, "user_version", 10)?;
+    tx.commit()
+}
+
+/// Add `messages.forwarded` and `messages.mentions`, fill them from the
+/// stored protos and read the buttons again, which now carry the code they
+/// copy and the description and section of list rows. In one transaction
+/// with the version bump.
+fn add_context_info(conn: &Connection) -> StoreResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    for (column, ddl) in [
+        (
+            "forwarded",
+            "ALTER TABLE messages ADD COLUMN forwarded INTEGER NOT NULL DEFAULT 0",
+        ),
+        (
+            "mentions",
+            "ALTER TABLE messages ADD COLUMN mentions TEXT NOT NULL DEFAULT '[]'",
+        ),
+    ] {
+        if !has_column(&tx, "messages", column)? {
+            tx.execute_batch(ddl)?;
+        }
+    }
+    let mut found = Vec::new();
+    {
+        let mut select = tx.prepare(
+            "SELECT seq, raw FROM messages
+             WHERE raw LIKE '%\"isForwarded\"%' OR raw LIKE '%\"mentionedJID\"%'",
+        )?;
+        let mut rows = select.query([])?;
+        while let Some(row) = rows.next()? {
+            let raw: String = row.get(1)?;
+            let Ok(raw) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            let (forwarded, mentions) = context_of_raw(&raw);
+            if forwarded > 0 || !mentions.is_empty() {
+                found.push((
+                    row.get::<_, i64>(0)?,
+                    forwarded,
+                    json!(mentions).to_string(),
+                ));
+            }
+        }
+    }
+    for (seq, forwarded, mentions) in found {
+        tx.execute(
+            "UPDATE messages SET forwarded = ?2, mentions = ?3 WHERE seq = ?1",
+            params![seq, forwarded, mentions],
+        )?;
+    }
+    reread_buttons(&tx)?;
+    tx.pragma_update(None, "user_version", 11)?;
     tx.commit()
 }
 
@@ -1721,12 +1809,13 @@ fn apply_change(
         Change::New(m) => {
             let quote = m.quote.as_ref();
             let audio = audio_info(&m.raw).unwrap_or_default();
+            let (forwarded, mentions) = context_of_raw(&m.raw);
             let inserted = conn.execute(
                 "INSERT INTO messages (chat, id, sender, from_me, ts, kind, body, file_name,
                     mime, push_name, quote_id, quote_participant, quote_text, quote_kind,
-                    status, raw, buttons, seconds, waveform, voice)
+                    status, raw, buttons, seconds, waveform, voice, forwarded, mentions)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-                    ?18, ?19, ?20)
+                    ?18, ?19, ?20, ?21, ?22)
                  ON CONFLICT (chat, id) DO NOTHING",
                 params![
                     m.chat,
@@ -1749,6 +1838,8 @@ fn apply_change(
                     audio.seconds,
                     audio.waveform,
                     audio.voice,
+                    forwarded,
+                    json!(mentions).to_string(),
                 ],
             )? > 0;
             if !inserted {
@@ -2816,7 +2907,7 @@ CREATE TABLE IF NOT EXISTS meta (
             .unwrap()
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
     }
 
     #[test]
@@ -3546,7 +3637,121 @@ CREATE TABLE IF NOT EXISTS meta (
             .unwrap()
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
+    }
+
+    /// `SCHEMA` before the context columns (`user_version` 10).
+    fn schema_without_context_info() -> String {
+        let columns = [
+            "    -- Forwarding score: 0 when the message was not forwarded.\n    forwarded INTEGER NOT NULL DEFAULT 0,\n",
+            "    -- JSON list of the JIDs the text mentions.\n    mentions TEXT NOT NULL DEFAULT '[]',\n",
+        ];
+        columns.iter().fold(SCHEMA.to_owned(), |schema, column| {
+            assert!(schema.contains(column));
+            schema.replace(column, "")
+        })
+    }
+
+    #[test]
+    fn version_10_stores_learn_forwards_mentions_and_button_details() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chats.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(&schema_without_context_info()).unwrap();
+            let label = |text: &str| json!([{"text": text, "url": "", "reply": null}]).to_string();
+            for (id, ts, buttons, raw) in [
+                (
+                    "FWD",
+                    1,
+                    "[]".to_owned(),
+                    json!({"extendedTextMessage": {"text": "oi @5521", "contextInfo": {
+                        "isForwarded": true, "forwardingScore": 7,
+                        "mentionedJID": ["5521:3@s.whatsapp.net"]}}}),
+                ),
+                (
+                    "TXT",
+                    2,
+                    "[]".to_owned(),
+                    json!({"conversation": "isForwarded"}),
+                ),
+                (
+                    "CODE",
+                    3,
+                    label("Copy code: SAVE10"),
+                    json!({"interactiveMessage": {"body": {"text": "Coupon"},
+                    "InteractiveMessage": {"NativeFlowMessage": {"buttons": [{
+                        "name": "cta_copy", "buttonParamsJSON":
+                        json!({"display_text": "Copy code", "copy_code": "SAVE10"}).to_string()
+                    }]}}}}),
+                ),
+            ] {
+                conn.execute(
+                    "INSERT INTO messages (chat, id, sender, ts, kind, body, buttons, raw)
+                     VALUES (?1, ?2, ?1, ?3, 'text', '', ?4, ?5)",
+                    params![CHAT, id, ts, buttons, raw.to_string()],
+                )
+                .unwrap();
+            }
+            conn.execute("INSERT INTO chats (jid, ts) VALUES (?1, 3)", [CHAT])
+                .unwrap();
+            conn.pragma_update(None, "user_version", 10).unwrap();
+        }
+        let store = ChatStore::open(&path).unwrap();
+        store
+            .set_contacts(&[("5521@s.whatsapp.net".into(), "Bia".into())])
+            .unwrap();
+        let list = store.messages(CHAT, None, 10).unwrap();
+        assert_eq!(list[0].forwarded, 7);
+        assert_eq!(
+            list[0].mentions,
+            [Mention {
+                jid: "5521@s.whatsapp.net".into(),
+                name: "Bia".into()
+            }]
+        );
+        assert_eq!((list[1].forwarded, list[1].mentions.len()), (0, 0));
+        assert_eq!(
+            (
+                list[2].buttons[0].text.as_str(),
+                list[2].buttons[0].copy.as_str()
+            ),
+            ("Copy code", "SAVE10")
+        );
+    }
+
+    #[test]
+    fn new_messages_keep_their_forwarding_and_mentions() {
+        let store = ChatStore::in_memory().unwrap();
+        let forwarded = Message {
+            raw: json!({"imageMessage": {"caption": "veja", "contextInfo": {
+                "isForwarded": true, "mentionedJID": ["77@lid", "not a jid"]}}}),
+            ..message("F", 1, false, "veja")
+        };
+        store
+            .apply(
+                &[
+                    Change::Alias {
+                        lid: "77@lid".into(),
+                        pn: "5521@s.whatsapp.net".into(),
+                    },
+                    Change::New(forwarded),
+                ],
+                true,
+                None,
+            )
+            .unwrap();
+        let stored = &store.messages(CHAT, None, 10).unwrap()[0];
+        // Forwarded once has no score; a mention keeps the JID the text
+        // names and is shown by the contact's number.
+        assert_eq!(stored.forwarded, 1);
+        assert_eq!(
+            stored.mentions,
+            [Mention {
+                jid: "77@lid".into(),
+                name: "+5521".into()
+            }]
+        );
     }
 
     #[test]

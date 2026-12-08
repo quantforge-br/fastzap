@@ -28,6 +28,11 @@
   the message when clicked, as tapping them on the phone does
   (`evo_button_reply`, `POST /message/buttonreply`); `MessageButton.reply`
   carries the id that answers each one.
+- Evolution Go messages show WhatsApp's text formatting (`*bold*`,
+  `_italic_`, `~strike~`, `` `code` `` and ``` blocks), link `www.`
+  addresses, name the people a text mentions with `@`, and carry the
+  "Forwarded" or "Forwarded many times" label (`ChatMessage.forwarded` and
+  `mentions`, kept in the store from schema 11).
 - Evolution Go business lists show their section titles and row
   descriptions, and a copy-code button copies its code instead of showing it
   in the label (`MessageButton.section`, `description`, `copy`).

@@ -88,18 +88,125 @@ export function dayLabel(ts: number, locale: string, t: Translate, now = new Dat
   return date.toLocaleDateString(locale, { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
-/** Text split into plain parts and web links. */
+const LINK = /\b(?:https?:\/\/|www\.)[^\s<>"]+[^\s<>".,;:!?)\]'}]/gi;
+
+/** Text split into plain parts and web links (`http(s)://…` and `www.…`). */
 export function linkParts(text: string): { text: string; url?: string }[] {
   const parts: { text: string; url?: string }[] = [];
   let last = 0;
-  for (const match of text.matchAll(/\bhttps?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]'}]/gi)) {
+  for (const match of text.matchAll(LINK)) {
     const start = match.index ?? 0;
     if (start > last) parts.push({ text: text.slice(last, start) });
-    parts.push({ text: match[0], url: match[0] });
+    parts.push({ text: match[0], url: /^www\./i.test(match[0]) ? `https://${match[0]}` : match[0] });
     last = start + match[0].length;
   }
   if (last < text.length) parts.push({ text: text.slice(last) });
   return parts;
+}
+
+/** A run of message text with one look. */
+export interface TextPart {
+  text: string;
+  url?: string;
+  bold?: true;
+  italic?: true;
+  strike?: true;
+  /** Monospace: `inline` or a ``` block ```. */
+  code?: true;
+  block?: true;
+  /** JID of the person this `@name` mentions. */
+  mention?: string;
+}
+
+type Style = Pick<TextPart, "bold" | "italic" | "strike">;
+type Names = Map<string, { jid: string; name: string }>;
+
+const MARKS: Record<string, keyof Style> = { "*": "bold", _: "italic", "~": "strike" };
+const WORD = /[\p{L}\p{N}]/u;
+
+/** The formatted span that opens at `i`, as WhatsApp reads its marks. */
+function spanAt(text: string, i: number, links: [number, number][]) {
+  if (text.startsWith("```", i)) {
+    const close = text.indexOf("```", i + 3);
+    if (close > i + 3) {
+      const inner = text.slice(i + 3, close).replace(/^\n|\n$/g, "");
+      return { inner, end: close + 3, code: true as const, block: true as const };
+    }
+  }
+  const mark = text[i];
+  if (mark !== "`" && !(mark in MARKS)) return null;
+  // A mark opens at the start of a word and closes at the end of one.
+  const before = text[i - 1];
+  const next = text[i + 1];
+  if ((before !== undefined && (WORD.test(before) || before === mark)) || !next || /\s/.test(next) || next === mark) {
+    return null;
+  }
+  for (let j = i + 2; j < text.length; j++) {
+    const link = links.find(([start, end]) => j >= start && j < end);
+    if (link) {
+      j = link[1] - 1;
+      continue;
+    }
+    if (text[j] === "\n") return null;
+    if (text[j] !== mark || /\s/.test(text[j - 1])) continue;
+    const after = text[j + 1];
+    if (after !== undefined && WORD.test(after)) continue;
+    const inner = text.slice(i + 1, j);
+    return mark === "`" ? { inner, end: j + 1, code: true as const } : { inner, end: j + 1, style: MARKS[mark] };
+  }
+  return null;
+}
+
+/** Plain text of one style: its links and the people it mentions. */
+function leaf(text: string, style: Style, names: Names, out: TextPart[]) {
+  for (const part of linkParts(text)) {
+    if (part.url) {
+      out.push({ ...style, ...part });
+      continue;
+    }
+    let last = 0;
+    for (const match of names.size ? part.text.matchAll(/@(\d+)/g) : []) {
+      const person = names.get(match[1]);
+      if (!person) continue;
+      const start = match.index ?? 0;
+      if (start > last) out.push({ ...style, text: part.text.slice(last, start) });
+      out.push({ ...style, text: `@${person.name}`, mention: person.jid });
+      last = start + match[0].length;
+    }
+    if (last < part.text.length) out.push({ ...style, text: part.text.slice(last) });
+  }
+}
+
+function format(text: string, style: Style, names: Names, out: TextPart[]) {
+  const links = [...text.matchAll(LINK)].map((m): [number, number] => [m.index ?? 0, (m.index ?? 0) + m[0].length]);
+  let plain = 0;
+  let i = 0;
+  while (i < text.length) {
+    // Marks inside a link are part of its address.
+    const link = links.find(([start, end]) => i >= start && i < end);
+    const span = link ? null : spanAt(text, i, links);
+    if (!span) {
+      i = link ? link[1] : i + 1;
+      continue;
+    }
+    leaf(text.slice(plain, i), style, names, out);
+    if (span.code) out.push({ text: span.inner, code: true, ...(span.block ? { block: true } : {}) });
+    else format(span.inner, { ...style, [span.style]: true }, names, out);
+    i = plain = span.end;
+  }
+  leaf(text.slice(plain), style, names, out);
+}
+
+/**
+ * Message text as WhatsApp shows it: `*bold*`, `_italic_`, `~strike~`,
+ * `` `code` `` and ``` blocks, web links, and `@number` replaced by the name
+ * of each person in `mentions`.
+ */
+export function textParts(text: string, mentions: { jid: string; name: string }[] = []): TextPart[] {
+  const names: Names = new Map(mentions.map((m) => [m.jid.split("@")[0], m]));
+  const out: TextPart[] = [];
+  format(text, {}, names, out);
+  return out;
 }
 
 // Sender name colors in groups, as WhatsApp gives each member one.

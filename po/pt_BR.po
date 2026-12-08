@@ -6348,6 +6348,14 @@ msgstr "Só mensagens que não foram enviadas podem ser enviadas de novo."
 msgid "The file of this message is gone; attach it again."
 msgstr "O arquivo desta mensagem não está mais aqui; anexe-o de novo."
 
+#: src/lib/evolution/Conversation.svelte
+msgid "Forwarded many times"
+msgstr "Encaminhada com frequência"
+
+#: src/lib/evolution/Conversation.svelte
+msgid "Forwarded"
+msgstr "Encaminhada"
+
 #~ msgid ""
 #~ "Show only chat avatars at a fixed width. Resizing is unavailable while "
 #~ "enabled."
