@@ -15,8 +15,8 @@ use super::CommandResult;
 use crate::accounts::{Account, AccountKind, AccountPatch, EvolutionConfig, NewAccount};
 use crate::app::{effects, state::AppState};
 use crate::evolution::client::{
-    self, AdminKey, Client, Contact, InstanceSummary, InstanceToken, MediaKind, MediaUpload,
-    QrCode, Quote,
+    self, AdminKey, ButtonAnswer, Client, Contact, InstanceSummary, InstanceToken, MediaKind,
+    MediaUpload, QrCode, Quote,
 };
 use crate::evolution::model::{
     self, Change, Details, Message, MessageKind, QuoteRef, Status, bare_jid,
@@ -34,6 +34,8 @@ const MAX_POLL_OPTIONS: usize = 12;
 const MAX_POLL_QUESTION: usize = 255;
 const MAX_POLL_OPTION: usize = 100;
 const MAX_CONTACT_NAME: usize = 100;
+/// The server's limit for the text quoted with a button reply, in bytes.
+const MAX_QUOTED_TEXT: usize = 4000;
 
 fn session(app: &AppHandle, account_id: i64) -> CommandResult<Arc<Session>> {
     app.state::<Evolution>()
@@ -950,6 +952,62 @@ pub async fn evo_poll_refresh(
     Ok(())
 }
 
+/// `text` cut at a character boundary to at most `max` bytes.
+fn truncated(text: &str, max: usize) -> &str {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// Answer a business message by choosing its quick reply button or list row
+/// number `index`, as tapping it on the phone does.
+#[tauri::command]
+pub async fn evo_button_reply(
+    app: AppHandle,
+    account_id: i64,
+    chat: String,
+    id: String,
+    index: u32,
+) -> CommandResult<()> {
+    let session = session(&app, account_id)?;
+    // A LID chat merged meanwhile is stored under the phone JID.
+    let chat = session.store.canonical(&chat)?;
+    let target = session
+        .store
+        .message(&chat, &id)?
+        .filter(|m| !m.from_me && !m.revoked);
+    let Some((target, button, reply)) = target.and_then(|m| {
+        let button = m.buttons.get(index as usize)?.clone();
+        let reply = button.reply.clone()?;
+        Some((m, button, reply))
+    }) else {
+        return Err(tr("This button cannot be answered here.").into());
+    };
+    let quote = quote_for(&session, &chat, Some(&id))?;
+    let message = pending_message(&chat, MessageKind::Text, &button.text, "", "");
+    let local = message.id.clone();
+    insert_pending(&app, &session, message, quote)?;
+    let result = session
+        .client
+        .button_reply(
+            &session.token,
+            &chat,
+            &ButtonAnswer {
+                id: &id,
+                participant: &participant_of(&chat, &target),
+                kind: reply.kind.as_str(),
+                button_id: &reply.id,
+                text: &button.text,
+                index: reply.index,
+                quoted: truncated(&target.body, MAX_QUOTED_TEXT),
+            },
+        )
+        .await;
+    finish_send(&app, &session, &chat, &local, result)
+}
+
 #[tauri::command]
 pub async fn evo_react(
     app: AppHandle,
@@ -1386,5 +1444,13 @@ mod tests {
         // A line break would start a new vCard property on the server.
         assert_eq!(one_line(" Ana\r\nTEL:1 \u{7}Silva "), "Ana TEL:1 Silva");
         assert_eq!(one_line("\n"), "");
+    }
+
+    #[test]
+    fn quoted_text_is_cut_at_a_character_boundary() {
+        assert_eq!(truncated("olá", 10), "olá");
+        assert_eq!(truncated("olá", 3), "ol");
+        assert_eq!(truncated("olá", 4), "olá");
+        assert_eq!(truncated("", 4), "");
     }
 }

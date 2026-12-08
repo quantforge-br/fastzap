@@ -93,6 +93,7 @@ const UI_COMMANDS: &[&str] = &[
     "evo_send_poll",
     "evo_poll_vote",
     "evo_poll_refresh",
+    "evo_button_reply",
     "evo_react",
     "evo_edit",
     "evo_delete",

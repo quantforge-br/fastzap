@@ -1302,6 +1302,8 @@
   "This poll has no such option.": "Esta enquete não tem essa opção.",
   "This poll takes a single answer.": "Esta enquete aceita uma única resposta.",
   "This server cannot vote in polls.": "Este servidor não consegue votar em enquetes.",
+  "This button cannot be answered here.": "Este botão não pode ser respondido aqui.",
+  "missing message id": "id da mensagem ausente",
   "Event": "Evento",
   "Group invitation": "Convite para grupo",
   "Message": "Conversar",

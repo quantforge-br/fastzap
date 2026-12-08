@@ -148,14 +148,51 @@ pub struct QuoteRef {
     pub text: String,
 }
 
-/// A button or list row shown under a business message. Only links act;
-/// answering the rest needs the phone.
+/// The format of a business message, which decides how its buttons are
+/// answered (`type` of `POST /message/buttonreply`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ReplyKind {
+    Buttons,
+    Template,
+    Interactive,
+    List,
+}
+
+impl ReplyKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Buttons => "buttons",
+            Self::Template => "template",
+            Self::Interactive => "interactive",
+            Self::List => "list",
+        }
+    }
+}
+
+/// What answering a quick reply button or list row sends back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ButtonReply {
+    pub kind: ReplyKind,
+    /// The id the sender gave the button or row.
+    pub id: String,
+    /// Position of a template button.
+    pub index: u32,
+}
+
+/// A button or list row shown under a business message. Links open and
+/// quick replies answer; the rest are labels.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct MessageButton {
     pub text: String,
-    /// An `http(s)` link the button opens; empty for a label.
+    /// An `http(s)` link the button opens; empty otherwise.
     pub url: String,
+    /// Set when choosing the button answers the message.
+    #[serde(default)]
+    pub reply: Option<ButtonReply>,
 }
 
 /// A phone number of a shared contact.
@@ -553,40 +590,79 @@ fn paragraphs(parts: &[&str]) -> String {
         .join("\n\n")
 }
 
+fn is_web_link(url: &str) -> bool {
+    let scheme = url.split_once("://").map(|(s, _)| s.to_ascii_lowercase());
+    matches!(scheme.as_deref(), Some("http" | "https"))
+}
+
 /// A button labeled `text` that opens `url` when it is a web link.
 fn button(text: &str, url: &str) -> Option<MessageButton> {
     let text = text.trim();
-    let scheme = url.split_once("://").map(|(s, _)| s.to_ascii_lowercase());
-    let web = matches!(scheme.as_deref(), Some("http" | "https"));
     (!text.is_empty()).then(|| MessageButton {
         text: text.to_owned(),
-        url: if web { url.to_owned() } else { String::new() },
+        url: if is_web_link(url) {
+            url.to_owned()
+        } else {
+            String::new()
+        },
+        ..MessageButton::default()
     })
+}
+
+/// A button labeled `text` that answers the message with `id`; a label when
+/// the sender gave it no id.
+fn reply_button(text: &str, kind: ReplyKind, id: &str, index: i64) -> Option<MessageButton> {
+    let reply = (!id.is_empty()).then(|| ButtonReply {
+        kind,
+        id: id.to_owned(),
+        index: u32::try_from(index).unwrap_or(0),
+    });
+    button(text, "").map(|button| MessageButton { reply, ..button })
 }
 
 /// A `HydratedButton`, a Go oneof: `UrlButton`, `QuickReplyButton` or
 /// `CallButton`.
 fn hydrated_button(item: &Value) -> Option<MessageButton> {
     let (kind, inner) = item.get("HydratedButton")?.as_object()?.iter().next()?;
-    let url = if kind == "UrlButton" {
-        str_at(inner, "URL")
-    } else {
-        ""
-    };
-    button(str_at(inner, "displayText"), url)
+    let text = str_at(inner, "displayText");
+    match kind.as_str() {
+        "UrlButton" => button(text, str_at(inner, "URL")),
+        "QuickReplyButton" => reply_button(
+            text,
+            ReplyKind::Template,
+            str_at(inner, "ID"),
+            int_at(item, "index"),
+        ),
+        _ => button(text, ""),
+    }
 }
 
-/// A native flow button; its label and link are in `buttonParamsJSON`.
+/// A native flow button; its label, link and id are in `buttonParamsJSON`.
 fn flow_button(item: &Value) -> Option<MessageButton> {
     let params: Value = serde_json::from_str(str_at(item, "buttonParamsJSON")).ok()?;
     let label = match str_at(&params, "display_text") {
         "" => str_at(&params, "flow_cta"),
         text => text,
     };
+    if str_at(item, "name") == "quick_reply" {
+        return reply_button(label, ReplyKind::Interactive, str_at(&params, "id"), 0);
+    }
     match str_at(&params, "copy_code") {
         "" => button(label, str_at(&params, "url")),
         code => button(&format!("{label}: {code}"), ""),
     }
+}
+
+/// `ButtonsMessage.Button.Type` of a button that opens a native flow.
+const BUTTON_NATIVE_FLOW: i64 = 2;
+
+/// A button of a `ButtonsMessage`.
+fn plain_button(item: &Value) -> Option<MessageButton> {
+    let text = str_at(item.get("buttonText")?, "displayText");
+    if int_at(item, "type") == BUTTON_NATIVE_FLOW {
+        return button(text, "");
+    }
+    reply_button(text, ReplyKind::Buttons, str_at(item, "buttonID"), 0)
 }
 
 fn unescape_vcard(value: &str) -> String {
@@ -780,9 +856,7 @@ fn content(message: &Value) -> Content<'_> {
             str_at(inner, "contentText"),
             str_at(inner, "footerText"),
         ]);
-        let buttons = items(inner, "buttons")
-            .filter_map(|b| button(str_at(b.get("buttonText")?, "displayText"), ""))
-            .collect();
+        let buttons = items(inner, "buttons").filter_map(plain_button).collect();
         return with_header(header, body, buttons, inner);
     }
     if let Some(inner) = message.get("listMessage") {
@@ -794,7 +868,9 @@ fn content(message: &Value) -> Content<'_> {
         return Content {
             buttons: items(inner, "sections")
                 .flat_map(|s| items(s, "rows"))
-                .filter_map(|r| button(str_at(r, "title"), ""))
+                .filter_map(|r| {
+                    reply_button(str_at(r, "title"), ReplyKind::List, str_at(r, "rowID"), 0)
+                })
                 .collect(),
             ..Content::new(MessageKind::Text, body, inner)
         };
@@ -1578,6 +1654,15 @@ mod tests {
             .collect()
     }
 
+    /// What answers each button: `(format, id, position)`, or `None` for a
+    /// link or a label.
+    fn replies(m: &Message) -> Vec<Option<(ReplyKind, &str, u32)>> {
+        m.buttons
+            .iter()
+            .map(|b| b.reply.as_ref().map(|r| (r.kind, r.id.as_str(), r.index)))
+            .collect()
+    }
+
     #[test]
     fn business_messages_show_their_text_media_and_buttons() {
         // WhatsApp's own announcements: the video only has a static URL.
@@ -1606,6 +1691,10 @@ mod tests {
                 ("Trap", "")
             ]
         );
+        assert_eq!(
+            replies(&m),
+            [None, None, Some((ReplyKind::Interactive, "n", 0)), None]
+        );
         assert_eq!(media_message(&m.raw), None);
 
         let image = json!({"URL": "https://mmg.whatsapp.net/x", "directPath": "/v/x",
@@ -1631,6 +1720,7 @@ mod tests {
             buttons(&m),
             [("Open", "https://isp.example/plan"), ("Upgrade", "")]
         );
+        assert_eq!(replies(&m), [None, Some((ReplyKind::Template, "u", 1))]);
         assert_eq!(media_message(&m.raw), Some(json!({"imageMessage": image})));
 
         let m = new_message(
@@ -1645,18 +1735,32 @@ mod tests {
 
         let m = new_message(json!({"buttonsMessage": {"Header": {"Text": "Survey"},
             "contentText": "Did it work?", "footerText": "",
-            "buttons": [{"buttonID": "y", "buttonText": {"displayText": "Yes"}, "type": 1}]}}));
+            "buttons": [{"buttonID": "y", "buttonText": {"displayText": "Yes"}, "type": 1},
+                {"buttonID": "f", "buttonText": {"displayText": "Form"}, "type": 2},
+                {"buttonText": {"displayText": "No id"}, "type": 1}]}}));
         assert_eq!(
             (m.kind, m.body.as_str()),
             (MessageKind::Text, "Survey\n\nDid it work?")
         );
-        assert_eq!(buttons(&m), [("Yes", "")]);
+        assert_eq!(buttons(&m), [("Yes", ""), ("Form", ""), ("No id", "")]);
+        // Only a plain button with an id can be answered.
+        assert_eq!(
+            replies(&m),
+            [Some((ReplyKind::Buttons, "y", 0)), None, None]
+        );
 
         let m = new_message(json!({"listMessage": {"description": "Pick a day",
             "buttonText": "Days", "sections": [{"rows": [{"title": "Mon", "rowID": "1"},
             {"title": "Tue", "rowID": "2"}]}]}}));
         assert_eq!((m.kind, m.body.as_str()), (MessageKind::Text, "Pick a day"));
         assert_eq!(buttons(&m), [("Mon", ""), ("Tue", "")]);
+        assert_eq!(
+            replies(&m),
+            [
+                Some((ReplyKind::List, "1", 0)),
+                Some((ReplyKind::List, "2", 0))
+            ]
+        );
     }
 
     #[test]

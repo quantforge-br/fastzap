@@ -181,6 +181,8 @@ export const evolution = {
   /** `options` names every option chosen; none takes the vote back. */
   pollVote: (t: Target, id: string, options: string[]) => invoke<void>("evo_poll_vote", { ...t, id, options }),
   pollRefresh: (t: Target, id: string) => invoke<void>("evo_poll_refresh", { ...t, id }),
+  /** Answer a business message with its button or list row number `index`. */
+  buttonReply: (t: Target, id: string, index: number) => invoke<void>("evo_button_reply", { ...t, id, index }),
   retry: (t: Target, id: string) => invoke<void>("evo_retry", { ...t, id }),
   discard: (t: Target, id: string) => invoke<void>("evo_discard", { ...t, id }),
   react: (t: Target, id: string, emoji: string) => invoke<void>("evo_react", { ...t, id, emoji }),

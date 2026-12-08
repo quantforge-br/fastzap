@@ -6199,6 +6199,14 @@ msgstr "Esta enquete aceita uma única resposta."
 msgid "This server cannot vote in polls."
 msgstr "Este servidor não consegue votar em enquetes."
 
+#: src-tauri/src/commands/evolution.rs
+msgid "This button cannot be answered here."
+msgstr "Este botão não pode ser respondido aqui."
+
+#: src-tauri/src/evolution/client.rs
+msgid "missing message id"
+msgstr "id da mensagem ausente"
+
 #: src-tauri/src/evolution/mod.rs src/lib/evolution/format.ts
 #: src/lib/evolution/EventCard.svelte
 msgid "Event"

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-evo-button-reply"
+description = "Enables the evo_button_reply command without any pre-configured scope."
+commands.allow = ["evo_button_reply"]
+
+[[permission]]
+identifier = "deny-evo-button-reply"
+description = "Denies the evo_button_reply command without any pre-configured scope."
+commands.deny = ["evo_button_reply"]

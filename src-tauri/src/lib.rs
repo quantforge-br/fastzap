@@ -279,6 +279,7 @@ pub fn run() {
             evocmd::evo_send_poll,
             evocmd::evo_poll_vote,
             evocmd::evo_poll_refresh,
+            evocmd::evo_button_reply,
             evocmd::evo_react,
             evocmd::evo_edit,
             evocmd::evo_delete,

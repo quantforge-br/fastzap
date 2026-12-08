@@ -24,6 +24,10 @@
   searchable list and sent one per message (`evo_contacts`,
   `evo_send_contact`), and a poll is written with its question, up to 12
   options and whether several may be chosen (`evo_send_poll`).
+- Quick reply buttons and list rows of Evolution Go business messages answer
+  the message when clicked, as tapping them on the phone does
+  (`evo_button_reply`, `POST /message/buttonreply`); `MessageButton.reply`
+  carries the id that answers each one.
 - WhatsApp Web is optional: "Use WhatsApp Web" in Settings → Accounts
   (`system.whatsapp_web_enabled`, on by default) turns the mode off. Its
   accounts stay saved with their sessions but are hidden and never loaded,

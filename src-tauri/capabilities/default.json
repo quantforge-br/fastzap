@@ -104,6 +104,7 @@
     "allow-evo-send-poll",
     "allow-evo-poll-vote",
     "allow-evo-poll-refresh",
+    "allow-evo-button-reply",
     "allow-evo-react",
     "allow-evo-edit",
     "allow-evo-delete",

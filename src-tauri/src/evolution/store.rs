@@ -321,8 +321,8 @@ impl ChatStore {
             merge_broadcast_lists(&conn)?;
         }
         // Version 9 stores kept poll votes and event answers as unsupported
-        // messages and poll options as buttons; events and invitations were
-        // unsupported.
+        // messages, poll options as buttons and no button ids; events and
+        // invitations were unsupported.
         if (1..10).contains(&version) {
             reread_cards_and_buttons(&conn)?;
         }
@@ -1334,7 +1334,8 @@ fn reread_unsupported(conn: &Connection) -> StoreResult<()> {
 /// Read again what was stored as unsupported (events, invitations and newer
 /// polls are cards now; poll votes and event answers are no messages and are
 /// dropped) and the buttons of every message: poll options are no longer
-/// buttons. In one transaction with the version bump.
+/// buttons, and quick replies carry the id that answers them. In one
+/// transaction with the version bump.
 fn reread_cards_and_buttons(conn: &Connection) -> StoreResult<()> {
     let tx = conn.unchecked_transaction()?;
     reread(&tx)?;
@@ -3133,6 +3134,7 @@ CREATE TABLE IF NOT EXISTS meta (
         let button = MessageButton {
             text: "Start".into(),
             url: "https://wa.me/x".into(),
+            ..MessageButton::default()
         };
         let m = Message {
             buttons: vec![button.clone()],
@@ -3413,7 +3415,7 @@ CREATE TABLE IF NOT EXISTS meta (
     }
 
     #[test]
-    fn version_9_stores_drop_votes_and_learn_cards() {
+    fn version_9_stores_drop_votes_and_learn_cards_and_button_ids() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("chats.db");
         {
@@ -3499,9 +3501,12 @@ CREATE TABLE IF NOT EXISTS meta (
                 ..
             })
         ));
-        // A list keeps its rows, and its edited text.
+        // The row can be answered now; its edited text is kept.
         assert_eq!(list[2].body, "Pick a day (edited)");
-        assert_eq!(list[2].buttons[0].text, "Mon");
+        assert_eq!(
+            list[2].buttons[0].reply.as_ref().map(|r| r.id.as_str()),
+            Some("1")
+        );
         assert!(list[3].buttons.is_empty());
         // The chat's preview is its newest message left.
         let chat = &store.chats().unwrap()[0];

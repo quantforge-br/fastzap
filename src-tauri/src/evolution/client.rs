@@ -270,6 +270,23 @@ impl MediaKind {
     }
 }
 
+/// `POST /message/buttonreply`: the answer to a quick reply button or list
+/// row of the message `id`.
+pub struct ButtonAnswer<'a> {
+    pub id: &'a str,
+    /// Sender of the answered message; required in groups.
+    pub participant: &'a str,
+    /// Format of the answered message: `buttons`, `template`, `interactive`
+    /// or `list`.
+    pub kind: &'a str,
+    pub button_id: &'a str,
+    pub text: &'a str,
+    /// Position of a template button.
+    pub index: u32,
+    /// Text of the answered message, quoted with the answer.
+    pub quoted: &'a str,
+}
+
 pub struct MediaUpload {
     pub kind: MediaKind,
     pub bytes: Vec<u8>,
@@ -733,6 +750,35 @@ impl Client {
                 message: sanitize_message(str_field(&body, "error")),
             }),
         }
+    }
+
+    /// Answer a quick reply button or list row as the phone does when it is
+    /// tapped; returns the WhatsApp id of the answer.
+    pub async fn button_reply(
+        &self,
+        token: &InstanceToken,
+        chat: &str,
+        answer: &ButtonAnswer<'_>,
+    ) -> EvoResult<String> {
+        let mut body = json!({
+            "number": chat,
+            "id": answer.id,
+            "type": answer.kind,
+            "buttonId": answer.button_id,
+            "displayText": answer.text,
+            "index": answer.index,
+            "quotedText": answer.quoted,
+        });
+        if !answer.participant.is_empty() {
+            body["participant"] = answer.participant.into();
+        }
+        let data = self
+            .send_call("/message/buttonreply", &token.0, &body)
+            .await?;
+        data.pointer("/Info/ID")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| EvoError::Invalid(tr("missing message id")))
     }
 
     pub async fn react(
@@ -1415,6 +1461,62 @@ mod tests {
         assert!(matches!(
             c.poll_votes(&token(), "P3").await,
             Err(EvoError::Http { status: 500, message }) if message == "database is down"
+        ));
+    }
+
+    #[tokio::test]
+    async fn button_replies_say_what_was_chosen() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/message/buttonreply"))
+            .and(body_json(json!({
+                "number": "1203@g.us", "id": "B1", "participant": "5521@s.whatsapp.net",
+                "type": "template", "buttonId": "u", "displayText": "Upgrade", "index": 1,
+                "quotedText": "Your plan is ready"
+            })))
+            .respond_with(sent("R1"))
+            .expect(1)
+            .mount(&server)
+            .await;
+        // The id of the reply is the server's: without one the send is unknown.
+        Mock::given(method("POST"))
+            .and(path("/message/buttonreply"))
+            .and(body_json(json!({
+                "number": "5521@s.whatsapp.net", "id": "B2", "type": "list", "buttonId": "1",
+                "displayText": "Mon", "index": 0, "quotedText": ""
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": {}})))
+            .mount(&server)
+            .await;
+        let c = client(&server).await;
+        let answer = ButtonAnswer {
+            id: "B1",
+            participant: "5521@s.whatsapp.net",
+            kind: "template",
+            button_id: "u",
+            text: "Upgrade",
+            index: 1,
+            quoted: "Your plan is ready",
+        };
+        assert_eq!(
+            c.button_reply(&token(), "1203@g.us", &answer)
+                .await
+                .unwrap(),
+            "R1"
+        );
+        let answer = ButtonAnswer {
+            id: "B2",
+            participant: "",
+            kind: "list",
+            button_id: "1",
+            text: "Mon",
+            index: 0,
+            quoted: "",
+        };
+        assert!(matches!(
+            c.button_reply(&token(), "5521@s.whatsapp.net", &answer)
+                .await,
+            Err(EvoError::Invalid(_))
         ));
     }
 }

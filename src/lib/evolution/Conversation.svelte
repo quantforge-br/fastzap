@@ -80,6 +80,8 @@
   let attachMenu = $state(false);
   /** What the attach menu is writing: a poll, or the contacts to share. */
   let dialog = $state<"poll" | "contact" | null>(null);
+  // One answer per click on a business button.
+  let answering = $state(false);
   let media = $state<Record<string, string>>({});
   let lightbox = $state<ChatMessage | null>(null);
   let failure = $state("");
@@ -413,6 +415,18 @@
     });
     observer.observe(node);
     return { destroy: () => observer.disconnect() };
+  }
+
+  // Choosing a quick reply or list row answers as tapping it on the phone.
+  async function answer(m: ChatMessage, index: number) {
+    if (answering) return;
+    answering = true;
+    try {
+      await scrollToBottom();
+      await act(() => evolution.buttonReply(target, m.id, index));
+    } finally {
+      answering = false;
+    }
   }
 
   async function attach() {
@@ -794,6 +808,10 @@
                   {#each m.buttons as b, i (i)}
                     {#if b.url}
                       <a href={b.url} onclick={(e) => openLink(e, b.url)}><Icon name="external" size={18} />{b.text}</a>
+                    {:else if b.reply && !m.from_me}
+                      <button disabled={!online || answering} onclick={() => answer(m, i)}>
+                        <Icon name="reply" size={18} />{b.text}
+                      </button>
                     {:else}
                       <span>{b.text}</span>
                     {/if}
@@ -1473,7 +1491,8 @@
     color: var(--wa-green);
     font-weight: 600;
   }
-  /* Business buttons and list rows; only links act here. */
+  /* Business buttons and list rows: links open, quick replies answer and
+     the rest are labels. */
   .buttons {
     display: grid;
     margin-top: 6px;
@@ -1490,11 +1509,25 @@
     text-align: center;
     overflow-wrap: anywhere;
   }
-  .buttons a {
+  .buttons a,
+  .buttons button {
     color: var(--wa-tick-read);
     text-decoration: none;
   }
-  .buttons a:hover {
+  .buttons button {
+    border-width: 1px 0 0;
+    border-style: solid;
+    background: none;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .buttons button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .buttons a:hover,
+  .buttons button:hover:not(:disabled) {
     text-decoration: underline;
   }
   .reactions {
