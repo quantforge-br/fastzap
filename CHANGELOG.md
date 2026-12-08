@@ -41,6 +41,10 @@
   the copy kept as its media cache (`evo_retry`).
 - An Evolution Go chat keeps what was typed and not sent while the app runs:
   switching chats or accounts no longer clears the composer.
+- `whatsapp:` and `wa.me` links to a phone number open that chat in the
+  active Evolution Go account, or in the first one when there is no WhatsApp
+  Web account, with the link's message in the composer; "chat by number"
+  (`Ctrl+M`) with a message does the same instead of failing.
 - WhatsApp Web is optional: "Use WhatsApp Web" in Settings → Accounts
   (`system.whatsapp_web_enabled`, on by default) turns the mode off. Its
   accounts stay saved with their sessions but are hidden and never loaded,

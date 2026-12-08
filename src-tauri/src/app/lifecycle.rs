@@ -114,16 +114,33 @@ pub fn mark_ready<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-/// Open a `whatsapp:`/wa.me link in a WhatsApp Web account, once its page
-/// has loaded: the active one, or else the first enabled one, which is then
-/// shown. Evolution Go and disabled accounts have no page to open it.
+/// Open a `whatsapp:`/wa.me link. A link to a phone number opens that chat
+/// in the active Evolution Go account, with its message in the composer.
+/// Otherwise it goes to a WhatsApp Web account, once its page has loaded:
+/// the active one, or else the first enabled one, which is then shown.
+/// Without a WhatsApp Web account, a link to a number opens in the first
+/// Evolution Go account; other links have nowhere to open.
 pub fn open_link<R: Runtime>(app: &AppHandle<R>, link: &str) -> bool {
-    let Some(script) = crate::webview::deeplink::open_deep_link_script(link) else {
+    use crate::webview::deeplink;
+    let Some(script) = deeplink::open_deep_link_script(link) else {
         return false;
     };
     let state = app.state::<AppState>();
-    let Some(id) = super::actions::web_account(app, state.webviews.active()) else {
-        log::warn!("no enabled WhatsApp Web account to open a link");
+    let active = state.webviews.active();
+    let web = super::actions::web_account(app, active);
+    if let Some((phone, text)) = deeplink::chat_of_link(link)
+        && let Some(id) = crate::evolution::link_account(app, active)
+        && (active == Some(id) || web.is_none())
+    {
+        let chat = format!("{phone}@s.whatsapp.net");
+        if crate::evolution::open_chat(app, id, &chat, &text) {
+            super::actions::activate(app, id);
+            window::show(app);
+            return true;
+        }
+    }
+    let Some(id) = web else {
+        log::warn!("no enabled account to open a link");
         return false;
     };
     if state.webviews.active() != Some(id) {

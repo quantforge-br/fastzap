@@ -55,7 +55,7 @@
   // The account an "open chat by number" request came from.
   let chatAccount = $state<number | null>(null);
   // A notification click asked an Evolution Go account to open a chat.
-  let evolutionOpen = $state<{ account: number; chat: string } | null>(null);
+  let evolutionOpen = $state<{ account: number; chat: string; text: string } | null>(null);
   // First-run setup, decided once per launch.
   let startup = $state<"pending" | "onboarding" | "done">("pending");
   // Close confirmation (ZapZap's "Close ZapZap" question); `quit` also
@@ -250,7 +250,7 @@
       on<UpdateInfo>(events.updateAvailable, (info) => (update = info)),
       on<EvolutionEvent>(events.evolution, (e) => {
         if (e.type !== "open_chat") return;
-        evolutionOpen = { account: e.account_id, chat: e.chat };
+        evolutionOpen = { account: e.account_id, chat: e.chat, text: e.text };
         openPanel(null);
       }),
       win.onResized(async () => (maximized = await win.isMaximized())),
@@ -369,7 +369,7 @@
       {#key active.id}
         <ChatView
           account={active}
-          openRequest={evolutionOpen?.account === active.id ? { chat: evolutionOpen.chat } : null}
+          openRequest={evolutionOpen?.account === active.id ? { chat: evolutionOpen.chat, text: evolutionOpen.text } : null}
           onopened={() => (evolutionOpen = null)}
         />
       {/key}

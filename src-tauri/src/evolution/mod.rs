@@ -116,6 +116,8 @@ pub enum UiEvent {
         #[ts(type = "number")]
         account_id: i64,
         chat: String,
+        /// Text to put in the chat's composer; empty leaves it as it is.
+        text: String,
     },
     /// A contact's or group's photo changed.
     Avatar {
@@ -1117,12 +1119,18 @@ fn notify(app: &AppHandle, session: &Session, incoming: &[Message]) {
 
 /// A notification of an Evolution account was clicked: open its chat.
 pub fn notification_clicked(app: &AppHandle, account_id: i64, chat: &str) {
-    open_chat(app, account_id, chat);
+    open_chat(app, account_id, chat, "");
 }
 
-/// Ask the UI to open `chat` in the account's native chat view; false when
-/// the account has no running session.
-pub fn open_chat(app: &AppHandle, account_id: i64, chat: &str) -> bool {
+/// Ask the UI to open `chat` in the account's native chat view, with `text`
+/// in its composer when there is some; false when the account has no running
+/// session.
+pub fn open_chat<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    account_id: i64,
+    chat: &str,
+    text: &str,
+) -> bool {
     let Some(session) = app.state::<Evolution>().session(account_id) else {
         return false;
     };
@@ -1131,8 +1139,29 @@ pub fn open_chat(app: &AppHandle, account_id: i64, chat: &str) -> bool {
     }
     // A known LID contact opens its phone chat.
     let chat = canonical(&session, chat.to_owned());
-    emit(app, UiEvent::OpenChat { account_id, chat });
+    let _ = app.emit(
+        EVOLUTION_EVENT,
+        UiEvent::OpenChat {
+            account_id,
+            chat,
+            text: text.to_owned(),
+        },
+    );
     true
+}
+
+/// The enabled Evolution Go account a link opens in: `preferred` when it is
+/// one with a running session, or else the first.
+pub fn link_account<R: tauri::Runtime>(app: &AppHandle<R>, preferred: Option<i64>) -> Option<i64> {
+    let accounts = app.state::<AppState>().accounts_in_use().ok()?;
+    let evolution = app.state::<Evolution>();
+    let mut running = accounts
+        .iter()
+        .filter(|a| a.enabled && a.kind == AccountKind::EvolutionGo)
+        .map(|a| a.id)
+        .filter(|id| evolution.session(*id).is_some());
+    let first = running.clone().next();
+    running.find(|id| Some(*id) == preferred).or(first)
 }
 
 #[cfg(test)]

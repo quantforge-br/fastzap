@@ -2,4 +2,8 @@
 import type { Connection } from "./Connection";
 import type { QrCode } from "./QrCode";
 
-export type EvolutionEvent = { "type": "connection", account_id: number, connection: Connection, } | { "type": "chats", account_id: number, } | { "type": "messages", account_id: number, chat: string, } | { "type": "typing", account_id: number, chat: string, sender: string, state: string, } | { "type": "qr", account_id: number, qr: QrCode, } | { "type": "sync", account_id: number, progress: number | null, } | { "type": "open_chat", account_id: number, chat: string, } | { "type": "avatar", account_id: number, jid: string, } | { "type": "chat_merged", account_id: number, from: string, to: string, };
+export type EvolutionEvent = { "type": "connection", account_id: number, connection: Connection, } | { "type": "chats", account_id: number, } | { "type": "messages", account_id: number, chat: string, } | { "type": "typing", account_id: number, chat: string, sender: string, state: string, } | { "type": "qr", account_id: number, qr: QrCode, } | { "type": "sync", account_id: number, progress: number | null, } | { "type": "open_chat", account_id: number, chat: string, 
+/**
+ * Text to put in the chat's composer; empty leaves it as it is.
+ */
+text: string, } | { "type": "avatar", account_id: number, jid: string, } | { "type": "chat_merged", account_id: number, from: string, to: string, };

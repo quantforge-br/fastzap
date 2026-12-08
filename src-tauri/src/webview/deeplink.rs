@@ -106,6 +106,35 @@ pub fn validate_deep_link(raw: &str) -> Option<Url> {
     }
 }
 
+/// The chat an allowed deep link opens, as `(phone digits, message)`, when it
+/// names a phone number: `whatsapp://send?phone=…&text=…`, `wa.me/<phone>`
+/// and the `send` pages of WhatsApp's sites.
+pub fn chat_of_link(raw: &str) -> Option<(String, String)> {
+    let url = validate_deep_link(raw)?;
+    let param = |name: &str| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    let on_wa_me = url
+        .host_str()
+        .is_some_and(|host| host.trim_end_matches('.').eq_ignore_ascii_case("wa.me"));
+    let phone = match param("phone") {
+        Some(phone) => digits(&phone),
+        None if on_wa_me => digits(url.path_segments()?.next()?),
+        None => return None,
+    };
+    if !(MIN_E164_DIGITS..=MAX_E164_DIGITS).contains(&phone.len()) {
+        return None;
+    }
+    let text: String = param("text")
+        .unwrap_or_default()
+        .chars()
+        .take(MAX_MESSAGE_LENGTH)
+        .collect();
+    Some((phone, text))
+}
+
 /// JavaScript that opens an allowed deep link by clicking a temporary anchor.
 /// The URL is embedded as a JSON string literal so it cannot escape the call.
 pub fn open_deep_link_script(raw: &str) -> Option<String> {
@@ -204,6 +233,40 @@ mod tests {
         assert!(validate_deep_link("https://user:pw@wa.me/1").is_none());
         assert!(validate_deep_link("javascript:alert(1)").is_none());
         assert!(validate_deep_link("http://wa.me/1").is_none());
+    }
+
+    #[test]
+    fn links_to_a_number_name_the_chat_and_its_message() {
+        let chat = |phone: &str, text: &str| Some((phone.to_owned(), text.to_owned()));
+        assert_eq!(
+            chat_of_link("whatsapp://send?phone=+55 (11) 99999-9999&text=Ol%C3%A1%20a%2Bb"),
+            chat("5511999999999", "Olá a+b")
+        );
+        assert_eq!(
+            chat_of_link("whatsapp://send/?phone=5511999999999"),
+            chat("5511999999999", "")
+        );
+        assert_eq!(
+            chat_of_link("https://wa.me/5511999999999?text=oi"),
+            chat("5511999999999", "oi")
+        );
+        assert_eq!(
+            chat_of_link("https://api.whatsapp.com/send?phone=5511999999999"),
+            chat("5511999999999", "")
+        );
+        // A long message is cut as the chat-by-number dialog limits it.
+        let long = format!("https://wa.me/5511999999999?text={}", "a".repeat(900));
+        assert_eq!(chat_of_link(&long).unwrap().1.len(), MAX_MESSAGE_LENGTH);
+        // No number, a group invitation, a bad number and a foreign host.
+        for link in [
+            "whatsapp://send?text=oi",
+            "https://chat.whatsapp.com/abc",
+            "https://wa.me/123",
+            "https://wa.me/qr/ABC",
+            "https://evil.example/send?phone=5511999999999",
+        ] {
+            assert_eq!(chat_of_link(link), None, "{link}");
+        }
     }
 
     #[test]

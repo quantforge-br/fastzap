@@ -40,6 +40,7 @@
     typing = "",
     version = 0,
     online,
+    draftVersion = 0,
     onclose,
     onopenchat,
   }: {
@@ -51,6 +52,8 @@
     /** Bumped by the parent when this chat's messages changed. */
     version?: number;
     online: boolean;
+    /** Bumped by the parent when it replaced this chat's stored draft. */
+    draftVersion?: number;
     onclose: () => void;
     /** Open the chat with a shared contact. */
     onopenchat: (jid: string) => void;
@@ -207,6 +210,16 @@
       saveDraft(opened.accountId, opened.chat, editing ? "" : draft);
       stopTyping(opened);
     };
+  });
+
+  // A link or "chat by number" put a message in this chat's draft.
+  $effect(() => {
+    if (!draftVersion) return;
+    untrack(() => {
+      draft = draftOf(accountId, chatJid);
+      editing = null;
+      composer?.focus();
+    });
   });
 
   // Live changes of the chat shown: reload the newest page and merge it. A

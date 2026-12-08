@@ -83,15 +83,12 @@ pub fn open_chat_by_number(
         return Err(tr("The account is disabled.").into());
     }
     if account.kind == AccountKind::EvolutionGo {
-        // The native chat has no draft to fill from here.
-        if !target.message.is_empty() {
-            return Err(tr("Evolution Go accounts open the chat without a message.").into());
-        }
         let chat = format!(
             "{}{}@s.whatsapp.net",
             target.country_code, target.national_number
         );
-        if !crate::evolution::open_chat(&app, id, &chat) {
+        // The message goes to the chat's composer, as on WhatsApp Web.
+        if !crate::evolution::open_chat(&app, id, &chat, &target.message) {
             return Err(tr("not running").into());
         }
     } else {

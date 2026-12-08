@@ -6,6 +6,7 @@
 
   import Avatar from "./Avatar.svelte";
   import Conversation from "./Conversation.svelte";
+  import { saveDraft } from "./drafts";
   import { connectionText, jidForNumber, listPreview, listTime, statusIcon } from "./format";
   import Icon, { type IconName } from "./Icon.svelte";
   import PairingPanel from "./PairingPanel.svelte";
@@ -18,8 +19,11 @@
     onopened,
   }: {
     account: Account;
-    /** A chat to open once (a notification click); `onopened` consumes it. */
-    openRequest?: { chat: string } | null;
+    /**
+     * A chat to open once (a notification click, a link), with `text` put in
+     * its composer when there is some; `onopened` consumes it.
+     */
+    openRequest?: { chat: string; text?: string } | null;
     onopened?: () => void;
   } = $props();
 
@@ -52,6 +56,7 @@
   let avatars = $state<Record<string, string | null>>({});
   let newChat = $state("");
   let newChatInput = $state<HTMLInputElement>();
+  let draftVersion = $state(0);
   const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   const accountId = $derived(account.id);
@@ -185,12 +190,17 @@
   }
 
   $effect(() => {
-    const chat = openRequest?.chat;
-    if (!chat) return;
+    const request = openRequest;
+    if (!request?.chat) return;
     // `select` reads and writes other state (avatars): only the request is
     // a dependency.
     untrack(() => {
-      select(chat);
+      if (request.text) {
+        saveDraft(accountId, request.chat, request.text);
+        draftVersion += 1;
+      }
+      showArchived = false;
+      select(request.chat);
       onopened?.();
     });
   });
@@ -359,6 +369,7 @@
         {online}
         typing={typing[current.jid] ?? ""}
         version={versions[current.jid] ?? 0}
+        {draftVersion}
         onclose={() => select(null)}
         onopenchat={(jid) => ((showArchived = false), select(jid))}
       />
