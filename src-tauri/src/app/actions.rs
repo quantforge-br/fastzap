@@ -104,6 +104,16 @@ pub fn dispatch_for<R: Runtime>(app: &AppHandle<R>, action: &str, account: Optio
             };
             let _ = super::effects::change_settings(app, |s| s.appearance.theme = theme);
         }
+        // The native chat of an Evolution Go account handles these itself.
+        "new_chat" | "close_conversation" if is_evolution(app, target) => {
+            let _ = app.emit(
+                UI_ACTION,
+                UiAction {
+                    action: action.to_owned(),
+                    account_id: target,
+                },
+            );
+        }
         "new_chat" => eval_on(
             app,
             target,
@@ -155,6 +165,12 @@ pub fn apply_scale<R: Runtime>(app: &AppHandle<R>) {
             state.webviews.set_zoom(app, account.id, account.zoom);
         }
     }
+}
+
+fn is_evolution<R: Runtime>(app: &AppHandle<R>, account: Option<i64>) -> bool {
+    account
+        .and_then(|id| app.state::<AppState>().accounts.get(id).ok())
+        .is_some_and(|account| account.kind == AccountKind::EvolutionGo)
 }
 
 fn eval_on<R: Runtime>(app: &AppHandle<R>, account: Option<i64>, script: &str) {
@@ -218,12 +234,11 @@ pub fn activate<R: Runtime>(app: &AppHandle<R>, account_id: i64) {
 
 fn change_zoom<R: Runtime>(app: &AppHandle<R>, account_id: i64, action: &str) {
     let state = app.state::<AppState>();
+    // A WhatsApp Web page is zoomed by its webview, the native chat of an
+    // Evolution Go account by the UI, from the account's zoom.
     let Ok(account) = state.accounts.get(account_id) else {
         return;
     };
-    if account.kind != AccountKind::WhatsappWeb {
-        return;
-    }
     let zoom = match action {
         "zoom_in" => account.zoom + ZOOM_STEP,
         "zoom_out" => account.zoom - ZOOM_STEP,

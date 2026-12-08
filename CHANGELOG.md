@@ -45,6 +45,9 @@
   active Evolution Go account, or in the first one when there is no WhatsApp
   Web account, with the link's message in the composer; "chat by number"
   (`Ctrl+M`) with a message does the same instead of failing.
+- On an Evolution Go account, `Ctrl+N` opens the new chat field, `Escape`
+  closes the open chat, and the zoom shortcuts and the account's zoom scale
+  the native chat.
 - WhatsApp Web is optional: "Use WhatsApp Web" in Settings → Accounts
   (`system.whatsapp_web_enabled`, on by default) turns the mode off. Its
   accounts stay saved with their sessions but are hidden and never loaded,

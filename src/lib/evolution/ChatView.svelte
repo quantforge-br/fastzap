@@ -16,6 +16,7 @@
   let {
     account,
     openRequest = null,
+    command = null,
     onopened,
   }: {
     account: Account;
@@ -24,6 +25,8 @@
      * its composer when there is some; `onopened` consumes it.
      */
     openRequest?: { chat: string; text?: string } | null;
+    /** An app shortcut meant for this chat view; `seq` tells two apart. */
+    command?: { action: string; seq: number } | null;
     onopened?: () => void;
   } = $props();
 
@@ -60,6 +63,7 @@
   const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   const accountId = $derived(account.id);
+  const zoom = $derived(account.zoom > 0 ? account.zoom : 1);
   const online = $derived(connection.state === "online");
   const linked = $derived(connection.state === "online" || connection.state === "offline" || connection.state === "connecting");
   const query = $derived(search.trim().toLowerCase());
@@ -205,6 +209,31 @@
     });
   });
 
+  // Ctrl+N and "close conversation" from the menu or the shortcuts.
+  $effect(() => {
+    const action = command?.action;
+    if (!action) return;
+    untrack(() => {
+      if (action === "new_chat" && linked) openNewChat();
+      else if (action === "close_conversation") closeTop();
+    });
+  });
+
+  /** Close what is on top: the number field, or else the open chat. */
+  function closeTop(): boolean {
+    if (composingNew) composingNew = false;
+    else if (selected) select(null);
+    else return false;
+    return true;
+  }
+
+  // Escape closes the chat, as in WhatsApp Web; a dialog or the composer
+  // that handled the key already stopped it.
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (closeTop()) e.preventDefault();
+  }
+
   onMount(() => {
     const unlisten = on<EvolutionEvent>(events.evolution, onEvent);
     evolution.connection(accountId).then((c) => (connection = c));
@@ -217,12 +246,13 @@
   });
 </script>
 
-<svelte:window onclick={onWindowClick} />
+<svelte:window onclick={onWindowClick} onkeydown={onWindowKeydown} />
 
 {#if !linked}
   <PairingPanel {accountId} {connection} {qr} />
 {:else}
-  <div class="wa">
+  <!-- The account's zoom scales the native chat as it scales a page. -->
+  <div class="wa" style:zoom={zoom === 1 ? null : zoom}>
     <aside class="list">
       {#if composingNew}
         <header class="drawer">

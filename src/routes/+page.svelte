@@ -56,6 +56,8 @@
   let chatAccount = $state<number | null>(null);
   // A notification click asked an Evolution Go account to open a chat.
   let evolutionOpen = $state<{ account: number; chat: string; text: string } | null>(null);
+  // A shortcut the native chat of an Evolution Go account handles.
+  let evolutionCommand = $state<{ account: number; action: string; seq: number } | null>(null);
   // First-run setup, decided once per launch.
   let startup = $state<"pending" | "onboarding" | "done">("pending");
   // Close confirmation (ZapZap's "Close ZapZap" question); `quit` also
@@ -189,6 +191,16 @@
       else evolutionSetupRequest.requested = true;
       settingsPage = "accounts";
       return openPanel("settings");
+    }
+    if (action.action === "new_chat" || action.action === "close_conversation") {
+      if (action.account_id !== null) {
+        evolutionCommand = {
+          account: action.account_id,
+          action: action.action,
+          seq: (evolutionCommand?.seq ?? 0) + 1,
+        };
+      }
+      return;
     }
     if (action.action === "report_problem") return openReport();
     if (action.action === "spellcheck_languages") {
@@ -370,6 +382,7 @@
         <ChatView
           account={active}
           openRequest={evolutionOpen?.account === active.id ? { chat: evolutionOpen.chat, text: evolutionOpen.text } : null}
+          command={evolutionCommand?.account === active.id ? evolutionCommand : null}
           onopened={() => (evolutionOpen = null)}
         />
       {/key}
